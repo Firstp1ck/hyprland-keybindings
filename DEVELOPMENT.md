@@ -8,13 +8,15 @@ Native Omarchy shell panel, plugin ID `firstpick.keybindings`. The implementatio
 
 | File | Responsibility |
 | --- | --- |
-| `plugin/Keybindings.qml` | Native themed panel, edit form, staging, confirmation dialogs, backend transport |
-| `plugin/Model.js` | Immutable edits, system-default reset, inferred categories, sorting, search, advisory conflicts |
-| `plugin/Recorder.js` | Key translation and recording states, modifier/repeat handling, release draining and cancellation |
-| `plugin/bridge.lua` | Capture normal binding registration, retain callbacks, rebuild changed chord groups, export catalog |
-| `plugin/backend.py` | Strict data validation, quoted Lua generation, locking, revision checks, backups, atomic writes and reload/rollback |
-| `install.py` | Backed-up installation, user-owned symlink preservation, no-shortcut-change check, detach |
-| `update.py` | Draft-aware, backed-up plugin updates with saved-state and shortcut preservation checks |
+| `manifest.json` | One authoritative root manifest, compatible with catalog Git installation |
+| `Keybindings.qml` | Native themed panel, edit form, staging, confirmation dialogs, backend transport |
+| `Model.js` | Immutable edits, system-default reset, inferred categories, sorting, search, advisory conflicts |
+| `Recorder.js` | Key translation and recording states, modifier/repeat handling, release draining and cancellation |
+| `bridge.lua` | Capture normal binding registration, retain callbacks, rebuild changed chord groups, export catalog |
+| `backend.py` | Strict data validation, quoted Lua generation, locking, revision checks, backups, atomic writes and reload/rollback |
+| `install.py` | Explicit catalog loader setup, copied installation, symlink preservation, backup, no-shortcut-change check, detach |
+| `update.py` | Draft-aware, backed-up copied-plugin updates; refuses Git-managed installations |
+| `preview.png` | Root marketplace preview, copied from the existing screenshot |
 
 The installer places capture and apply blocks around normal configuration loading in `hyprland.lua`. The capture hook wraps `hl.bind`, `hl.unbind`, `hl.define_submap`, and `hl.dsp.exec_cmd`. Calls still reach the original APIs during loading. Finish restores those APIs before applying overrides. An interrupted load has a cleanup hook for the next reload.
 
@@ -60,7 +62,7 @@ The following also starts a separate, hidden Quickshell instance against the cur
 python3 tests/run.py --qml
 ```
 
-The pure suites contain 27 Python, 31 Node, and 15 Lua tests, 73 total. The QML smoke test loads the actual panel with Omarchy's shared controls and inhibitor type, checks recording-to-form and reset, stages a deletion, tests JSON/stdin Apply and a rejected response, and checks inhibition timeout and cleanup. Quickshell's `PanelWindow` has no offscreen backend; the initial offscreen attempt failed, so the test uses a hidden Wayland window. A host portal app-ID warning also appears in the existing shell and does not prevent loading.
+The unit suites contain 53 Python, 31 Node, and 15 Lua tests, 99 total. Installer tests use isolated home/config/state directories and mock all desktop commands. The offline CLI smoke test also runs the installed Omarchy add/update/remove scripts, redirects Git to a local fixture repository with network transports disabled, and exercises the real Lua bridge and backend against fake Hyprland APIs. It checks explicit setup, saved remapping across Git updates, loader detach, and removal with settings retained. No test installs or migrates the live plugin. The QML smoke test loads the actual panel with Omarchy's shared controls and inhibitor type, checks recording-to-form and reset, stages a deletion, tests JSON/stdin Apply and a rejected response, and checks inhibition timeout and cleanup. Quickshell's `PanelWindow` has no offscreen backend; the initial offscreen attempt failed, so the test uses a hidden Wayland window. A host portal app-ID warning also appears in the existing shell and does not prevent loading.
 
 An opt-in visible test verifies real compositor inhibition, cancellation and close cleanup using a temporary panel with no writable backend and no synthetic keystrokes:
 
@@ -86,23 +88,29 @@ This test writes backups and reloads Hyprland twice. Do not run it as a routine 
 
 ## Installation and update notes
 
-Installation was verified against 211 live bindings, with all 211 captured and no changes to effective shortcut descriptors. Both `hyprland.lua` and `shell.json` symlinks remained intact. No existing branch was switched.
+The repository and the installed runtime now share the same root layout. The existing loader path `omarchy/plugins/firstpick.keybindings/bridge.lua` is unchanged, so copied installations do not need rewritten loader blocks or a saved-state migration. `RUNTIME_FILES` and `INSTALL_FILES` define the copied payload; source tests, Git internals, and local reports are never copied by the archive installer or updater. The MIT notice travels with copied installations.
 
-The current installer is deliberately conservative: it will not overwrite divergent plugin code or active hooks. It can resume a failed initial installation only when copied code matches and managed settings are empty. Updates use `python3 update.py`. It refuses an editor left open with drafts, takes the same save lock, backs up the installed plugin and managed state, deploys dependencies before the QML entrypoint, reloads and compares current bindings, checks saved-state bytes, then restarts the shell. Failed updates attempt to restore previous plugin files without overwriting concurrent changes. Its success path was verified live; failure branches were not fault-injected. There is no automatic background updater.
+`install.py setup` runs only from the canonical installed plugin directory. It does not copy over a catalog clone or edit its Git metadata. It acquires the same lock as Apply, rejects nonempty pre-existing settings or existing setup, saves configuration and binding snapshots, injects the existing loader blocks, and requires a fresh catalog and unchanged effective shortcut descriptors after reload. It creates a launcher but leaves enablement to the user's explicit `omarchy plugin enable` command. Setup does not run when the panel is loaded.
 
-Omarchy's plugin watcher did not invalidate cached QML types during this session. The entrypoint was renamed from `Panel.qml` to `Keybindings.qml` while testing, then the shell was restarted to verify the final code. Hyprland and applications remained running. The obsolete initial panel is retained only with local install backup evidence, not as an active plugin entrypoint.
+`install.py install` performs copied installation using the explicit payload, configures the loader, and enables the plugin. Both setup modes preserve user-owned configuration symlinks and report failed rollback reloads. They refuse unfamiliar configurations and concurrent edits rather than guessing. They are intentionally not general-purpose merge or reinstallation tools.
+
+`update.py` remains for copied installations, including older versions. It preserves saved state, backs up deployed files, validates and compares effective bindings, and restarts the shell. Failure tests cover restoration of the previous payload. It refuses Git-managed installations before invoking any desktop command. Catalog Git updates instead use Omarchy's updater; that tool validates the manifest but does not run this loader setup or compare effective bindings. Users must back up, review, reload, and check errors as described in the README. No automatic Git conversion or background updater is provided.
+
+Detach backs up and removes the exact loader blocks, disables the plugin, reloads, and removes only the matching launcher. It leaves plugin files and saved choices in place. Omarchy's removal command must run only after detach succeeds; deleting the clone first does not detach the loader. Config changes made during detach or a failed reload are not blindly overwritten.
+
+Historical version 0.2.1 installation evidence covered 211 live bindings and preserved user config symlinks. Version 0.2.2 packaging/setup is tested with isolated fixtures and a hidden QML instance, not a live reinstall. Shell caches previously required a restart after runtime updates; the README retains that instruction.
 
 ## Limits and review status
 
 - Runtime-only bindings created after config loading are not inventoried, and their IPC-only changes are not part of the managed-file revision check. Reloading may remove those runtime-only changes.
 - Arbitrary Lua source editing, legacy `.conf` configs, and inherited submap/device reassignment are outside this version.
 - Live create/delete/remap actions that alter real shortcuts, multi-monitor interaction, small-screen rendering, and full keyboard-only dialog navigation were not exercised on the user's desktop. Model and bridge fixtures cover the corresponding data operations where implemented.
-- Uninstall was tested as an exact loader-text round trip, not executed on the installed desktop.
+- Setup, copied updates, and uninstall were tested in isolated fixtures, including reload failures and rollback. Catalog add/update/remove was tested offline with the real CLI scripts and a fake compositor. These are not live-desktop migration tests.
 - Actual physical keypress delivery was not automated. Pure key-event fixtures and hidden QML tests cover translation/form behavior; the visible Wayland test verifies real inhibition, cancel and close without pressing a real shortcut.
 - This prerelease has not had an independent code review.
 
 ## Release checks
 
-Version 0.2.1 passed 27 Python tests, 31 Node tests, 15 Lua bridge tests, Lua syntax validation, Omarchy manifest validation, and the hidden Wayland QML smoke test on Omarchy 4, Hyprland 0.56.2, and Quickshell 0.3.1. These checks do not establish compatibility with other releases. The live roundtrip and visible tests were not rerun for publication; existing user bindings were left unchanged.
+Version 0.2.1 passed the original 73 unit tests and hidden QML smoke test. Version 0.2.2 adds isolated setup/update/removal regressions and an offline catalog CLI integration test. Run `python3 tests/run.py --qml` to execute the full check sequence, including root `omarchy plugin validate .`. Checks target Omarchy 4, Hyprland 0.56.2, and Quickshell 0.3.1; they do not establish compatibility with other releases. Live roundtrip and visible tests were not rerun for the catalog change, and the live plugin installation was not modified.
 
 Internal planning notes and local diagnostic reports are not part of the published repository.

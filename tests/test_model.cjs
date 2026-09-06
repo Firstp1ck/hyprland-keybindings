@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const M = require('../plugin/Model.js');
+const M = require('../Model.js');
 const empty = () => ({version: 1, overrides: {}, additions: []});
 const row = (id, keys = 'SUPER + K', extra = {}) => ({id, keys, description: id, options: {}, submap: '', source: '/defaults/applications.lua', ...extra});
 

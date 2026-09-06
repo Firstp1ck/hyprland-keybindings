@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("backend", ROOT / "plugin/backend.py")
+spec = importlib.util.spec_from_file_location("backend", ROOT / "backend.py")
 b = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(b)
 

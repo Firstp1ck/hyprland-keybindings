@@ -140,7 +140,7 @@ def read_bounded(path, missing=False):
             raw = file.read(MAX_BYTES + 1)
     except FileNotFoundError:
         if missing: return b""
-        raise EditorError(f"Missing {path}. Install the plugin and reload Hyprland first.")
+        raise EditorError(f"Missing {path}. Complete the loader setup in the README if newly installed, then reload Hyprland.")
     if len(raw) > MAX_BYTES: raise EditorError(f"File is too large: {path}")
     return raw
 

@@ -23,8 +23,11 @@ def main():
     destination = config / "omarchy/plugins" / installer.PLUGIN_ID
     if not destination.is_dir() or destination.is_symlink():
         raise b.EditorError("Expected an installed, non-symlink user plugin directory.")
-    b.run(["omarchy", "plugin", "validate", str(installer.ROOT / "plugin")])
-    b.run(["luac", "-p", str(installer.ROOT / "plugin/bridge.lua")])
+    if (destination / ".git").exists():
+        raise b.EditorError("This plugin is Git-managed. Use omarchy plugin update firstpick.keybindings, then reload/check Hyprland as documented in the README.")
+    source_files = installer.payload(installer.ROOT)
+    b.run(["omarchy", "plugin", "validate", str(installer.ROOT)])
+    b.run(["luac", "-p", str(installer.ROOT / "bridge.lua")])
     b.run(["omarchy-shell", "shell", "hide", installer.PLUGIN_ID])
     time.sleep(0.2)
     if editor_visible():
@@ -45,14 +48,13 @@ def main():
         b.atomic_write(backup / "bindings-before.json", json.dumps(before).encode())
         deployed = {}
         try:
-            for source in sorted((installer.ROOT / "plugin").iterdir(), key=lambda p: (p.name in {"Keybindings.qml", "manifest.json"}, p.name)):
-                if not source.is_file(): continue
-                target = destination / source.name
+            for name in sorted(source_files, key=lambda name: (name in {"Keybindings.qml", "manifest.json"}, name)):
+                target = destination / name
                 old = b.read_bounded(target) if target.exists() else None
-                new = source.read_bytes()
+                new = source_files[name]
                 if old == new: continue
                 b.atomic_write(target, new)
-                deployed[source.name] = (old, new)
+                deployed[name] = (old, new)
             installer.reload_clean()
             after = installer.live_binds()
             if installer.signature(before) != installer.signature(after):

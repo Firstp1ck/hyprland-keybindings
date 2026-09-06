@@ -29,7 +29,7 @@ local function read_catalog()
 end
 local function fresh()
   live, scope, calls = {}, "", {}
-  local bridge = dofile(project .. "/plugin/bridge.lua")
+  local bridge = dofile(project .. "/bridge.lua")
   bridge.start()
   return bridge
 end
@@ -137,7 +137,7 @@ end)
 test("API restoration after interrupted config", function()
   local first = fresh()
   assert(hl.bind ~= raw_bind)
-  local second = dofile(project .. "/plugin/bridge.lua"); second.start(); second.finish()
+  local second = dofile(project .. "/bridge.lua"); second.start(); second.finish()
   assert_eq(hl.bind, raw_bind); assert_eq(hl.define_submap, raw_submap)
 end)
 

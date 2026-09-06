@@ -17,14 +17,15 @@ def run(command, env=None):
 
 run(["python3", "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py"])
 run(["node", "--test", "tests/test_model.cjs", "tests/test_recorder.cjs"])
-run(["luac", "-p", "plugin/bridge.lua"])
+run(["luac", "-p", "bridge.lua"])
 with tempfile.TemporaryDirectory(prefix="keybindings-lua-") as temp:
     path = Path(temp)
     (path / "config/hypr/keybindings-editor").mkdir(parents=True)
     (path / "state/omarchy-keybindings").mkdir(parents=True)
     (path / "omarchy/default/hypr").mkdir(parents=True)
     run(["lua", "tests/test_bridge.lua", str(root)], env={**os.environ, "XDG_CONFIG_HOME": str(path / "config"), "XDG_STATE_HOME": str(path / "state"), "OMARCHY_PATH": str(path / "omarchy")})
-run(["omarchy", "plugin", "validate", "plugin"])
+run(["omarchy", "plugin", "validate", "."])
+run(["python3", "tests/catalog_cli_smoke.py"])
 if args.qml:
     run(["python3", "tests/qml_smoke.py"])
 print("All requested checks passed.")

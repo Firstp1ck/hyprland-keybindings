@@ -2,6 +2,8 @@
 """Install or detach the user-owned Omarchy keybinding editor. No root needed."""
 from __future__ import annotations
 import argparse
+import contextlib
+import fcntl
 from collections import Counter
 import importlib.util
 import json
@@ -14,10 +16,12 @@ import time
 import uuid
 
 ROOT = Path(__file__).resolve().parent
-spec = importlib.util.spec_from_file_location("backend", ROOT / "plugin/backend.py")
+spec = importlib.util.spec_from_file_location("backend", ROOT / "backend.py")
 backend = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(backend)
 PLUGIN_ID = "firstpick.keybindings"
+RUNTIME_FILES = ("manifest.json", "Keybindings.qml", "Model.js", "Recorder.js", "backend.py", "bridge.lua")
+INSTALL_FILES = RUNTIME_FILES + ("install.py", "update.py", "LICENSE")
 START = '''-- BEGIN firstpick.keybindings capture
 local keybindings_editor
 local keybindings_editor_path = (os.getenv("XDG_CONFIG_HOME") or os.getenv("HOME") .. "/.config") .. "/omarchy/plugins/firstpick.keybindings/bridge.lua"
@@ -93,7 +97,44 @@ def config_target(path):
     return target
 
 
-def install():
+def payload(root=ROOT):
+    files = {}
+    for name in INSTALL_FILES:
+        path = root / name
+        if path.is_symlink() or not path.is_file():
+            raise backend.EditorError(f"Missing or symlinked distribution file: {path}")
+        files[name] = backend.read_bounded(path)
+    try:
+        if json.loads(files["manifest.json"])["id"] != PLUGIN_ID:
+            raise ValueError("unexpected plugin ID")
+    except (ValueError, KeyError, TypeError) as exc:
+        raise backend.EditorError("Distribution manifest does not identify this plugin.") from exc
+    return files
+
+
+@contextlib.contextmanager
+def setup_lock(managed):
+    if managed.is_symlink():
+        raise backend.EditorError("Managed settings directory must not be a symlink.")
+    managed.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd = os.open(managed / ".lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w") as lock:
+        try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise backend.EditorError("Another setup, update, or Apply operation is running.") from exc
+        yield
+
+
+def install(setup_only=False):
+    config, _, _ = paths()
+    destination = config / "omarchy/plugins" / PLUGIN_ID
+    if setup_only and (destination.is_symlink() or ROOT != destination.resolve()):
+        raise backend.EditorError("Run setup using install.py inside the installed plugin directory, after omarchy plugin add.")
+    with setup_lock(config / "hypr/keybindings-editor"):
+        _install(setup_only)
+
+
+def _install(setup_only):
     config, state, data = paths()
     logical_main = config / "hypr/hyprland.lua"
     main = config_target(logical_main)
@@ -104,15 +145,17 @@ def install():
     launcher = data / "applications/omarchy-keybindings.desktop"
     for command in ("python3", "lua", "luac", "hyprctl", "omarchy", "omarchy-shell", "qs"):
         if not shutil.which(command): raise backend.EditorError(f"Required command not installed: {command}")
-    if destination.is_symlink() or launcher.exists():
+    if destination.is_symlink() or launcher.exists() or launcher.is_symlink():
         raise backend.EditorError("Plugin symlink or launcher already exists. Refusing to overwrite it.")
-    if destination.exists():
-        expected = {p.name: p.read_bytes() for p in (ROOT / "plugin").iterdir() if p.is_file()}
-        actual = {p.name: p.read_bytes() for p in destination.iterdir() if p.is_file()}
-        if expected != actual:
-            raise backend.EditorError("Installed plugin differs from this project. Refusing to overwrite it.")
-    if managed.is_symlink() or (managed.exists() and backend.parse_state(backend.read_bounded(managed / "overrides.lua")) != backend.EMPTY):
-        raise backend.EditorError("Existing managed state is not empty. Inspect it before installing.")
+    source_files = payload(ROOT)
+    if destination.exists() and not setup_only:
+        if (destination / ".git").exists():
+            raise backend.EditorError("Git-managed plugin already exists. Run its install.py setup, not install.")
+        actual = {p.name: p.read_bytes() for p in destination.iterdir() if p.is_file() and not p.is_symlink()}
+        if source_files != actual or any(p.is_symlink() for p in destination.iterdir()):
+            raise backend.EditorError("Installed plugin differs from this project. Use update.py for a copied installation.")
+    if backend.parse_state(backend.read_bounded(managed / "overrides.lua", missing=True)) != backend.EMPTY:
+        raise backend.EditorError("Existing managed state is not empty. Inspect it before setup; saved bindings were not changed.")
     original = backend.read_bounded(main)
     patched = add_hooks(original.decode()).encode()
     if backend.run(["hyprctl", "configerrors"]): raise backend.EditorError("Fix existing Hyprland configuration errors first.")
@@ -122,17 +165,24 @@ def install():
     backup.mkdir(parents=True, mode=0o700)
     catalog_dir.chmod(0o700)
     backend.atomic_write(backup / "hyprland.lua", original)
-    backend.atomic_write(backup / "shell.json", backend.read_bounded(shell))
+    shell_target = config_target(shell)
+    original_shell = backend.read_bounded(shell_target)
+    backend.atomic_write(backup / "shell.json", original_shell)
     backend.atomic_write(backup / "bindings-before.json", json.dumps(before).encode())
     destination.parent.mkdir(parents=True, exist_ok=True)
     if not destination.exists():
-        shutil.copytree(ROOT / "plugin", destination, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        destination.mkdir(mode=0o700)
+        for name, raw in source_files.items():
+            backend.atomic_write(destination / name, raw)
     destination.chmod(0o700)
     managed.mkdir(mode=0o700, exist_ok=True)
     if not (managed / "overrides.lua").exists():
         backend.atomic_write(managed / "overrides.lua", backend.serialize(backend.EMPTY))
     backend.run(["omarchy", "plugin", "validate", str(destination)])
+    previous_catalog = backend.read_bounded(catalog_dir / "catalog.json", missing=True)
     changed = False
+    launcher_written = False
+    shell_after_enable = None
     try:
         if config_target(logical_main) != main or backend.read_bounded(main) != original:
             raise backend.EditorError("hyprland.lua changed during installation. No loader was written.")
@@ -142,19 +192,35 @@ def install():
         after = live_binds()
         if signature(before) != signature(after): raise backend.EditorError("Installation changed the effective shortcut set.")
         snapshot = backend.Store().snapshot()
+        if backend.read_bounded(catalog_dir / "catalog.json") == previous_catalog:
+            raise backend.EditorError("The loader did not produce a fresh catalog after reload.")
         if len(snapshot["rows"]) != len(before):
             raise backend.EditorError(f"Catalog captured {len(snapshot['rows'])} of {len(before)} bindings. Refusing an incomplete installation.")
+        if config_target(logical_main) != main or backend.read_bounded(main) != patched:
+            raise backend.EditorError("hyprland.lua changed after reload; setup was not completed.")
         backend.run(["omarchy-shell", "shell", "rescanPlugins"])
-        backend.run(["omarchy", "plugin", "enable", PLUGIN_ID])
+        # Setup only configures the loader. Catalog users enable explicitly.
+        if not setup_only:
+            if config_target(shell) != shell_target or backend.read_bounded(shell_target) != original_shell:
+                raise backend.EditorError("shell.json changed during installation; refusing to enable the plugin.")
+            backend.run(["omarchy", "plugin", "enable", PLUGIN_ID])
+            shell_after_enable = backend.read_bounded(shell_target)
         launcher.parent.mkdir(parents=True, exist_ok=True)
+        if launcher.exists() or launcher.is_symlink():
+            raise backend.EditorError("Launcher appeared during setup; refusing to overwrite it.")
         backend.atomic_write(launcher, DESKTOP.encode())
+        launcher_written = True
         if shutil.which("update-desktop-database"):
             backend.run(["update-desktop-database", str(launcher.parent)])
-        result = {"ok": True, "plugin": str(destination), "backup": str(backup), "bindings_before": len(before), "bindings_after": len(after), "captured": len(snapshot["rows"]), "shortcuts_unchanged": True, "launcher": str(launcher)}
+        result = {"ok": True, "mode": "setup" if setup_only else "install", "plugin": str(destination), "backup": str(backup), "bindings_before": len(before), "bindings_after": len(after), "captured": len(snapshot["rows"]), "shortcuts_unchanged": True, "launcher": str(launcher)}
         backend.atomic_write(backup / "result.json", json.dumps(result, indent=2).encode())
         print(json.dumps(result, indent=2))
     except Exception as exc:
         recovery = ""
+        if launcher_written and not launcher.is_symlink() and backend.read_bounded(launcher, missing=True) == DESKTOP.encode():
+            launcher.unlink()
+        if shell_after_enable is not None and config_target(shell) == shell_target and backend.read_bounded(shell_target) == shell_after_enable:
+            backend.atomic_write(shell_target, original_shell)
         if changed and backend.read_bounded(main) == patched:
             backend.atomic_write(main, original)
             try: reload_clean(); recovery = " Original configuration restored and reloaded."
@@ -164,33 +230,47 @@ def install():
 
 
 def uninstall():
+    config, _, _ = paths()
+    with setup_lock(config / "hypr/keybindings-editor"):
+        _uninstall()
+
+
+def _uninstall():
     config, state, data = paths()
-    main = config_target(config / "hypr/hyprland.lua")
+    logical_main = config / "hypr/hyprland.lua"
+    main = config_target(logical_main)
     old = backend.read_bounded(main)
     new = remove_hooks(old.decode()).encode()
-    backup = state / "omarchy-keybindings" / ("before-detach-" + time.strftime("%Y%m%d-%H%M%S") + ".lua")
+    backup = state / "omarchy-keybindings" / ("before-detach-" + time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:8] + ".lua")
+    backup.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
     backend.atomic_write(backup, old)
     backend.run(["omarchy", "plugin", "disable", PLUGIN_ID])
-    if backend.read_bounded(main) != old: raise backend.EditorError("hyprland.lua changed during detach. No loader removed.")
+    if config_target(logical_main) != main or backend.read_bounded(main) != old:
+        raise backend.EditorError("hyprland.lua changed during detach. No loader removed.")
     backend.atomic_write(main, new)
     try: reload_clean()
-    except Exception:
-        if backend.read_bounded(main) == new:
-            backend.atomic_write(main, old)
-            reload_clean()
-        raise
+    except Exception as exc:
+        if backend.read_bounded(main) != new:
+            raise backend.EditorError(f"Detach failed: {exc}. Config changed externally and was not overwritten. Backup: {backup}") from exc
+        backend.atomic_write(main, old)
+        try: reload_clean()
+        except Exception as rollback:
+            raise backend.EditorError(f"Detach failed: {exc}. Original file restored, but rollback reload failed: {rollback}. Backup: {backup}") from exc
+        raise backend.EditorError(f"Detach failed: {exc}. Original loader restored; plugin remains disabled. Backup: {backup}") from exc
     launcher = data / "applications/omarchy-keybindings.desktop"
-    if launcher.exists() and backend.read_bounded(launcher) == DESKTOP.encode(): launcher.unlink()
+    if launcher.exists() and not launcher.is_symlink() and backend.read_bounded(launcher) == DESKTOP.encode(): launcher.unlink()
     print("Loader detached and plugin disabled. Plugin files, overrides, and backups were retained.")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["install", "uninstall"])
+    parser.add_argument("action", choices=["install", "setup", "uninstall"],
+                        help="install a copied plugin, set up the loader in a catalog clone, or detach the loader")
     args = parser.parse_args()
     os.umask(0o077)
     try:
-        install() if args.action == "install" else uninstall()
+        if args.action == "uninstall": uninstall()
+        else: install(setup_only=args.action == "setup")
         return 0
     except (backend.EditorError, OSError, ValueError) as exc:
         print(str(exc), file=sys.stderr)

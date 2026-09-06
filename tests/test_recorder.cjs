@@ -1,6 +1,6 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const R = require('../plugin/Recorder.js');
+const R = require('../Recorder.js');
 const event = (key, modifiers = 0, scan = 0, repeat = false) => ({key, modifiers, nativeScanCode: scan, isAutoRepeat: repeat});
 const listening = () => R.activate(R.begin());
 

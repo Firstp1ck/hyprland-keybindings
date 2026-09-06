@@ -2,11 +2,11 @@
 
 Browse Hyprland shortcuts by category, change existing bindings, and create or delete bindings in an Omarchy-themed panel.
 
-Version 0.2.1 is a prerelease tested on Omarchy 4 with Hyprland 0.56.2 and Quickshell 0.3.1. Older `.conf`-based setups are not supported. This is a community plugin, not an official Omarchy component.
+Version 0.2.2 targets Omarchy 4 with Lua-based Hyprland 0.56.2 and Quickshell 0.3.1. Older `.conf`-based setups are not supported. This is a community plugin, not an official Omarchy component.
 
 ## Main Window
 
-![Omarchy keybinding editor with category navigation, shortcut rows, search, and a shared-shortcut warning](assets/main-window.png)
+![Omarchy keybinding editor with category navigation, shortcut rows, search, and a shared-shortcut warning](preview.png)
 
 Browse categories in the left sidebar or use the warning button next to search to find shared shortcuts. The panel follows your Omarchy theme.
 
@@ -46,42 +46,99 @@ Only enter shell commands you trust. The editor never runs a command as a previe
 
 Requires a running Omarchy shell, Hyprland with Lua configuration, Python 3, Lua, and `luac`. The `omarchy`, `omarchy-shell`, `hyprctl`, and `qs` commands must be available. Installation runs as your normal user and does not install system packages.
 
-The installer backs up your configuration, adds a loader, enables the user plugin, and creates an application-launcher entry. It verifies that installation leaves your current shortcuts unchanged. It preserves user-owned config symlinks within your home directory and refuses unfamiliar configurations rather than guessing.
+Plugins run as unsandboxed code with your user permissions. Review the source before installing. This plugin also needs a one-time loader setup: running the setup command explicitly authorizes it to back up and edit `~/.config/hypr/hyprland.lua`, reload Hyprland, create its settings directory, and add an application-launcher entry. It checks that effective shortcuts are unchanged and attempts to restore the original configuration if setup fails. User-owned configuration symlinks within your home directory are preserved.
 
-Download and extract the **Source code** archive from the [v0.2.1 release](https://github.com/Firstp1ck/omarchy-keybindings/releases/tag/v0.2.1). Open a terminal in the extracted directory, review the installer, then run:
+### Catalog / Git installation
+
+For a new installation:
+
+```sh
+omarchy plugin add https://github.com/Firstp1ck/omarchy-keybindings
+```
+
+Review the confirmation and choose **No** if asked to enable immediately. If you already used the marketplace's install command, skip this step. Installing or enabling the panel does not set up the loader automatically.
+
+Review the installed `install.py`, then set up the loader and enable the panel only if setup succeeds:
+
+```sh
+python3 "$HOME/.config/omarchy/plugins/firstpick.keybindings/install.py" setup &&
+  omarchy plugin enable firstpick.keybindings
+```
+
+Run setup once. It refuses existing loader blocks, launchers, or nonempty saved settings rather than overwriting them. If setup fails, keep the reported backup and resolve the error before enabling. Opening the editor without loader setup cannot provide a working binding list.
+
+### Archive installation
+
+Alternatively, download and extract the [current source archive](https://github.com/Firstp1ck/omarchy-keybindings/archive/refs/heads/main.zip). Review the installer, then run from the extracted directory:
 
 ```sh
 python3 install.py install
 ```
 
-Do not install by copying only `plugin/`. The installer also sets up the Hyprland loader needed to read and save your bindings.
+This copies the runtime and setup tools into your plugin directory, sets up the loader, and enables the panel. It does not create a Git checkout. Older tagged releases have their own installation instructions in the bundled README.
+
+### Existing copied installations
+
+Keep your existing installation and use the copied-install update path below, including for version 0.2.1. The loader path and saved settings remain compatible. Do not run `omarchy plugin add` over an existing copy or delete saved settings to force setup; automatic conversion to a Git checkout is not supported.
 
 ## Update
 
-Download and extract the version you want from [Releases](https://github.com/Firstp1ck/omarchy-keybindings/releases). Save or discard any drafts and close the editor, then run this from the newly extracted directory:
+Save or discard drafts and close the editor before either update method.
+
+### Catalog / Git installation
+
+Back up the installed plugin directory and your settings first. Review the proposed changes when prompted:
+
+```sh
+omarchy plugin update firstpick.keybindings && hyprctl reload
+hyprctl configerrors
+```
+
+Continue only when there are no configuration errors. Restart the shell to clear cached panel code:
+
+```sh
+omarchy restart shell
+```
+
+Omarchy's Git updater validates the manifest, but it does not run this plugin's setup, compare effective shortcuts, or automatically undo a Hyprland reload failure. Do not rerun initial setup after each update. If a reload fails, keep the backup and restore the previous plugin files before reloading again. Catalog commands obtain current upstream code, not necessarily the marketplace's reviewed commit.
+
+### Copied installation
+
+Download and extract the new source version, then run from that directory:
 
 ```sh
 python3 update.py
 ```
 
-This backs up the installed plugin, preserves saved bindings, verifies that shortcuts are unchanged, and restarts only Omarchy's shell to avoid stale QML caches. Hyprland and applications stay running.
+This backs up the installed plugin, preserves saved bindings, verifies that shortcuts are unchanged, and restarts only Omarchy's shell to avoid stale QML caches. Hyprland and applications stay running. The custom updater refuses Git-managed installations; use the catalog update command for those.
 
 ## Backups and recovery
 
 - Binding-save backups: `~/.config/hypr/keybindings-editor/backups/`
-- Installation backups: `~/.local/state/omarchy-keybindings/install-backups/`
-- Plugin-update backups: `~/.local/state/omarchy-keybindings/update-backups/`
+- Installation and loader-setup backups: `~/.local/state/omarchy-keybindings/install-backups/`
+- Copied-plugin update backups: `~/.local/state/omarchy-keybindings/update-backups/`
+- Before-detach backups: `~/.local/state/omarchy-keybindings/before-detach-*.lua`
 - Managed settings: `~/.config/hypr/keybindings-editor/overrides.lua`
 
 Failed Apply operations restore the previous managed settings and attempt another reload. Any failed rollback reload is reported in the panel. Do not edit the managed settings file by hand. Use **Restore original** for a binding, or **Discard / reload** for unsaved changes.
 
-To detach the loader and disable the plugin:
+## Remove
+
+Detach the loader **before** removing plugin files. Save or discard drafts and close the editor, then run:
 
 ```sh
-python3 install.py uninstall
+python3 "$HOME/.config/omarchy/plugins/firstpick.keybindings/install.py" uninstall
 ```
 
-This returns bindings to the underlying configuration and removes the editor's launcher entry. It keeps plugin files, saved settings, and backups for recovery.
+This disables the plugin, backs up and removes its loader blocks, reloads the underlying bindings, and removes its launcher entry. It keeps plugin files, saved settings, and backups for recovery. For older copied installations without an installed `install.py`, run `python3 install.py uninstall` from the original extracted project instead.
+
+Only after detach succeeds, optionally remove the plugin directory:
+
+```sh
+omarchy plugin remove firstpick.keybindings
+```
+
+Omarchy deletes Git-managed plugin directories and backs up copied ones. Settings and loader backups live outside that directory and are retained. Removing the plugin without detaching does not clean up the loader or launcher; retained overrides stop applying after Hyprland next reloads. Do not remove files after a failed detach: restore or repair the loader first.
 
 ## Limits
 
