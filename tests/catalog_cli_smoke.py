@@ -125,7 +125,12 @@ else: raise SystemExit("Unexpected fixture command: " + name)
     assert run(["git", "rev-parse", "HEAD"], destination) == initial_commit
     assert main.read_text() == initial_config, "Catalog add must not set up the loader"
     assert not (config / "hypr/keybindings-editor/overrides.lua").exists()
-    result = json.loads(run([python, str(destination / "install.py"), "setup"]))
+    fresh_status = json.loads(run([python, "-B", str(destination / "install.py"), "status"]))
+    assert fresh_status == {"ok": True, "setupRequired": True}
+    assert main.read_text() == initial_config
+    assert not (config / "hypr/keybindings-editor").exists(), "Status created settings"
+    assert not (destination / "__pycache__").exists(), "Status wrote into the watched plugin directory"
+    result = json.loads(run([python, "-B", str(destination / "install.py"), "setup"]))
     assert result["shortcuts_unchanged"] and result["captured"] == 1
     assert json.loads(run(["hyprctl", "-j", "binds"])) == before
     assert run(["git", "status", "--porcelain"], destination) == "", "Setup modified tracked clone files"
@@ -139,6 +144,9 @@ else: raise SystemExit("Unexpected fixture command: " + name)
     assert remapped[0]["key"] == "SUPER + J"
     settings = config / "hypr/keybindings-editor/overrides.lua"
     saved = settings.read_bytes()
+    ready_status = json.loads(run([python, "-B", str(destination / "install.py"), "status"]))
+    assert ready_status == {"ok": True, "setupRequired": False}
+    assert settings.read_bytes() == saved
     with (source / "README.md").open("a") as file:
         file.write("\nFixture upstream update.\n")
     updated_commit = commit("Update fixture")

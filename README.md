@@ -2,7 +2,7 @@
 
 Browse Hyprland shortcuts by category, change existing bindings, and create or delete bindings in an Omarchy-themed panel.
 
-Version 0.2.2 targets Omarchy 4 with Lua-based Hyprland 0.56.2 and Quickshell 0.3.1. Older `.conf`-based setups are not supported. This is a community plugin, not an official Omarchy component.
+Version 0.2.3 targets Omarchy 4 with Lua-based Hyprland 0.56.2 and Quickshell 0.3.1. Older `.conf`-based setups are not supported. This is a community plugin, not an official Omarchy component.
 
 ## Main Window
 
@@ -22,7 +22,7 @@ Browse categories in the left sidebar or use the warning button next to search t
 
 ## Open
 
-After installation, find **Keybinding editor** in your application launcher, or run:
+Open the installed and enabled plugin with the command below. On first open, review the setup prompt and press **Confirm**. After setup, you can also find **Keybinding editor** in your application launcher.
 
 ```sh
 omarchy-shell shell toggle firstpick.keybindings
@@ -40,32 +40,41 @@ Nothing is applied until step 5. Deletion and **Reset to system default** also r
 
 While recording, bare Escape or **Cancel recording** cancels without changing the field. Modified Escape can be recorded. The recorder waits until keys are released and stops on timeout, lost inhibition, or close. It requests compositor shortcut inhibition, but reserved or inhibition-bypass shortcuts may still run. Do not record destructive shortcuts just to test the editor.
 
-Only enter shell commands you trust. The editor never runs a command as a preview, but Hyprland runs it when its shortcut is triggered. Keeping the original action is the safest choice when you only want to move a shortcut.
+Only enter shell commands you trust. The editor never runs a binding command as a preview, but Hyprland runs it when its shortcut is triggered. Keeping the original action is the safest choice when you only want to move a shortcut.
 
 ## Install
 
 Requires a running Omarchy shell, Hyprland with Lua configuration, Python 3, Lua, and `luac`. The `omarchy`, `omarchy-shell`, `hyprctl`, and `qs` commands must be available. Installation runs as your normal user and does not install system packages.
 
-Plugins run as unsandboxed code with your user permissions. Review the source before installing. This plugin also needs a one-time loader setup: running the setup command explicitly authorizes it to back up and edit `~/.config/hypr/hyprland.lua`, reload Hyprland, create its settings directory, and add an application-launcher entry. It checks that effective shortcuts are unchanged and attempts to restore the original configuration if setup fails. User-owned configuration symlinks within your home directory are preserved.
+Plugins run as unsandboxed code with your user permissions. Review the source before installing. This plugin also needs a one-time loader setup. Pressing **Confirm** in the first-open prompt authorizes it to back up and edit `~/.config/hypr/hyprland.lua`, reload Hyprland, create its settings directory, and add an application-launcher entry. It checks that effective shortcuts are unchanged and attempts to restore the original configuration if setup fails. User-owned configuration symlinks within your home directory are preserved.
 
 ### Catalog / Git installation
 
 For a new installation:
 
 ```sh
-omarchy plugin add https://github.com/Firstp1ck/omarchy-keybindings
+omarchy plugin add https://github.com/Firstp1ck/omarchy-keybindings --enable
 ```
 
-Review the confirmation and choose **No** if asked to enable immediately. If you already used the marketplace's install command, skip this step. Installing or enabling the panel does not set up the loader automatically.
+Review the installation confirmation. If you already used the marketplace's install command, skip this step and enable the plugin if needed with `omarchy plugin enable firstpick.keybindings`.
 
-Review the installed `install.py`, then set up the loader and enable the panel only if setup succeeds:
+Open it:
 
 ```sh
-python3 "$HOME/.config/omarchy/plugins/firstpick.keybindings/install.py" setup &&
-  omarchy plugin enable firstpick.keybindings
+omarchy-shell shell toggle firstpick.keybindings
 ```
 
-Run setup once. It refuses existing loader blocks, launchers, or nonempty saved settings rather than overwriting them. If setup fails, keep the reported backup and resolve the error before enabling. Opening the editor without loader setup cannot provide a working binding list.
+The first-open prompt explains the configuration changes. Press **Confirm** to run setup, or **Not now** to leave your configuration untouched. No installer command is needed. While setup runs, the buttons are disabled; on success, the binding list opens automatically. Errors remain visible and retry requires another explicit confirmation.
+
+Configured installations open normally without reinstalling, including installations with saved binding choices. Partial or conflicting loader blocks, existing launchers without a loader, or saved settings without a loader require recovery rather than an automatic reinstall. Installing or enabling the panel alone does not authorize setup; the prompt appears when you open it.
+
+For terminal-based setup instead, review the installed `install.py` and run:
+
+```sh
+python3 -B "$HOME/.config/omarchy/plugins/firstpick.keybindings/install.py" setup
+```
+
+Run initial setup only once. If it fails, keep the reported backup and resolve the error before retrying. Do not delete saved settings to force setup.
 
 ### Archive installation
 

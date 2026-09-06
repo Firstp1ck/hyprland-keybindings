@@ -125,6 +125,73 @@ class CatalogInstallationTests(unittest.TestCase):
         self.assertEqual((backups[0] / "shell.json").read_bytes(), shell)
         self.assertTrue(json.loads((backups[0] / "result.json").read_text())["shortcuts_unchanged"])
         self.assertNotIn(["omarchy", "plugin", "enable", i.PLUGIN_ID], self.commands)
+        self.assertNotIn(["omarchy-shell", "shell", "rescanPlugins"], self.commands)
+
+    def test_fresh_status_is_read_only(self):
+        self.clone_fixture()
+        before = {p.relative_to(self.home): p.read_bytes() for p in self.home.rglob("*") if p.is_file()}
+        self.assertEqual(i.setup_status(), {"ok": True, "setupRequired": True})
+        after = {p.relative_to(self.home): p.read_bytes() for p in self.home.rglob("*") if p.is_file()}
+        self.assertEqual(before, after)
+        self.assertFalse(self.managed.exists())
+        self.assertEqual(self.commands, [])
+
+    def test_configured_status_does_not_reinstall_saved_choices(self):
+        self.clone_fixture()
+        self.setup_loader()
+        saved = self.saved_state()
+        self.commands.clear()
+        self.assertEqual(i.setup_status(), {"ok": True, "setupRequired": False})
+        self.assertEqual((self.managed / "overrides.lua").read_bytes(), saved)
+        self.assertEqual(self.commands, [])
+
+    def test_status_does_not_use_cached_catalog_as_setup_evidence(self):
+        self.clone_fixture()
+        self.write_catalog()
+        self.assertTrue(i.setup_status()["setupRequired"])
+        self.assertEqual(self.commands, [])
+
+    def test_status_rejects_partial_or_edited_loader(self):
+        self.clone_fixture()
+        for raw in (CONFIG + i.START, i.add_hooks(CONFIG).replace("keybindings_editor.start()", "keybindings_editor.other()")):
+            with self.subTest(raw=raw):
+                self.main.write_text(raw)
+                with self.assertRaisesRegex(i.backend.EditorError, "hooks already exist"):
+                    i.setup_status()
+                self.assertEqual(self.main.read_text(), raw)
+        self.assertEqual(self.commands, [])
+
+    def test_status_refuses_orphaned_saved_choices(self):
+        self.clone_fixture()
+        saved = self.saved_state()
+        with self.assertRaisesRegex(i.backend.EditorError, "Saved binding choices exist"):
+            i.setup_status()
+        self.assertEqual((self.managed / "overrides.lua").read_bytes(), saved)
+        self.assertEqual(self.commands, [])
+
+    def test_status_refuses_foreign_launcher(self):
+        self.clone_fixture()
+        self.launcher.parent.mkdir(parents=True)
+        self.launcher.write_text("user launcher")
+        with self.assertRaisesRegex(i.backend.EditorError, "existing launcher conflicts"):
+            i.setup_status()
+        self.assertEqual(self.launcher.read_text(), "user launcher")
+        self.assertEqual(self.commands, [])
+
+    def test_status_refuses_noninstalled_source(self):
+        with self.assertRaisesRegex(i.backend.EditorError, "Open the installed plugin"):
+            i.setup_status()
+        self.assertFalse(self.managed.exists())
+        self.assertEqual(self.commands, [])
+
+    def test_status_refuses_managed_settings_symlink(self):
+        self.clone_fixture()
+        target = self.home / "other-settings"
+        target.mkdir()
+        self.managed.symlink_to(target)
+        with self.assertRaisesRegex(i.backend.EditorError, "must not be a symlink"):
+            i.setup_status()
+        self.assertEqual(list(target.iterdir()), [])
 
     def test_setup_refuses_source_checkout(self):
         with self.assertRaisesRegex(i.backend.EditorError, "inside the installed"):

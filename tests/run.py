@@ -28,4 +28,5 @@ run(["omarchy", "plugin", "validate", "."])
 run(["python3", "tests/catalog_cli_smoke.py"])
 if args.qml:
     run(["python3", "tests/qml_smoke.py"])
+    run(["python3", "tests/first_open_qml_smoke.py"])
 print("All requested checks passed.")

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "firstpick.keybindings",
   "name": "Keybinding editor",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "author": "Firstpick",
   "description": "Edit and record Hyprland shortcuts, reset system defaults, and review non-blocking conflicts",
   "kinds": ["panel"],

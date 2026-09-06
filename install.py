@@ -125,6 +125,29 @@ def setup_lock(managed):
         yield
 
 
+def setup_status():
+    """Read-only first-open check. A stale catalog is not proof of setup."""
+    config, _, data = paths()
+    destination = config / "omarchy/plugins" / PLUGIN_ID
+    if destination.is_symlink() or ROOT != destination.resolve():
+        raise backend.EditorError("Open the installed plugin, not a separate source checkout, to configure the loader.")
+    raw = backend.read_bounded(config_target(config / "hypr/hyprland.lua")).decode()
+    if raw.count(START) == 1 and raw.count(FINISH) == 1 and raw.index(START) < raw.index(FINISH):
+        return {"ok": True, "setupRequired": False}
+    # Reject partial/edited hooks and unfamiliar bootstrap layouts before offering setup.
+    add_hooks(raw)
+    managed = config / "hypr/keybindings-editor"
+    if managed.is_symlink():
+        raise backend.EditorError("Managed settings directory must not be a symlink.")
+    if backend.parse_state(backend.read_bounded(managed / "overrides.lua", missing=True)) != backend.EMPTY:
+        raise backend.EditorError("Saved binding choices exist without an active loader. Follow the README recovery instructions; automatic setup will not overwrite them.")
+    launcher = data / "applications/omarchy-keybindings.desktop"
+    if launcher.exists() or launcher.is_symlink():
+        raise backend.EditorError("An existing launcher conflicts with initial setup. Follow the README recovery instructions.")
+    payload(ROOT)
+    return {"ok": True, "setupRequired": True}
+
+
 def install(setup_only=False):
     config, _, _ = paths()
     destination = config / "omarchy/plugins" / PLUGIN_ID
@@ -174,7 +197,8 @@ def _install(setup_only):
         destination.mkdir(mode=0o700)
         for name, raw in source_files.items():
             backend.atomic_write(destination / name, raw)
-    destination.chmod(0o700)
+    if not setup_only:
+        destination.chmod(0o700)
     managed.mkdir(mode=0o700, exist_ok=True)
     if not (managed / "overrides.lua").exists():
         backend.atomic_write(managed / "overrides.lua", backend.serialize(backend.EMPTY))
@@ -198,9 +222,9 @@ def _install(setup_only):
             raise backend.EditorError(f"Catalog captured {len(snapshot['rows'])} of {len(before)} bindings. Refusing an incomplete installation.")
         if config_target(logical_main) != main or backend.read_bounded(main) != patched:
             raise backend.EditorError("hyprland.lua changed after reload; setup was not completed.")
-        backend.run(["omarchy-shell", "shell", "rescanPlugins"])
-        # Setup only configures the loader. Catalog users enable explicitly.
+        # A running panel may invoke setup. Do not rescan/unload that panel.
         if not setup_only:
+            backend.run(["omarchy-shell", "shell", "rescanPlugins"])
             if config_target(shell) != shell_target or backend.read_bounded(shell_target) != original_shell:
                 raise backend.EditorError("shell.json changed during installation; refusing to enable the plugin.")
             backend.run(["omarchy", "plugin", "enable", PLUGIN_ID])
@@ -264,12 +288,13 @@ def _uninstall():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["install", "setup", "uninstall"],
-                        help="install a copied plugin, set up the loader in a catalog clone, or detach the loader")
+    parser.add_argument("action", choices=["install", "status", "setup", "uninstall"],
+                        help="install a copy, check setup without changes, set up an installed plugin, or detach its loader")
     args = parser.parse_args()
     os.umask(0o077)
     try:
-        if args.action == "uninstall": uninstall()
+        if args.action == "status": print(json.dumps(setup_status()))
+        elif args.action == "uninstall": uninstall()
         else: install(setup_only=args.action == "setup")
         return 0
     except (backend.EditorError, OSError, ValueError) as exc:

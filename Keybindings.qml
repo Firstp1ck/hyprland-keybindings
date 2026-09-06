@@ -32,6 +32,14 @@ Item {
     property string confirmAction: ""
     property string pendingRequest: ""
     property bool received: false
+    property bool stderrReceived: false
+    property bool processExited: false
+    property int processExitCode: 0
+    property string responseText: ""
+    property string stderrText: ""
+    property string requestAction: ""
+    property bool setupRequired: false
+    property string setupNotice: ""
     property var recordingState: Recorder.idle()
     property string recordingNotice: ""
     readonly property bool recording: recordingState.phase !== "idle"
@@ -42,6 +50,7 @@ Item {
     onConfirmActionChanged: if (confirmAction) abortRecording("")
     readonly property color secondaryText: Qt.rgba(Color.foreground.r, Color.foreground.g, Color.foreground.b, 0.75)
     readonly property string backendPath: Qt.resolvedUrl("backend.py").toString().replace(/^file:\/\//, "")
+    readonly property string installerPath: Qt.resolvedUrl("install.py").toString().replace(/^file:\/\//, "")
     readonly property var rows: Model.derive(snapshot ? snapshot.rows : [], draft)
     readonly property var conflictMap: Model.conflicts(rows)
     readonly property var categoryRows: Model.categories(rows)
@@ -66,7 +75,7 @@ Item {
         opened = true;
         if (!snapshot && !busy) load();
         else if (!busy && changeCount === 0 && !editing) load();
-        Qt.callLater(function() { search.forceActiveFocus(); });
+        Qt.callLater(function() { if (!confirmAction) search.forceActiveFocus(); });
     }
     function close() {
         abortRecording("");
@@ -85,20 +94,62 @@ Item {
     function request(action, data) {
         if (busy) return;
         busy = true; error = ""; notice = ""; received = false;
+        stderrReceived = false; processExited = false; processExitCode = 0;
+        responseText = ""; stderrText = ""; requestAction = action;
         pendingRequest = data ? JSON.stringify(data) : "";
         backend.stdinEnabled = !!data;
-        backend.command = ["python3", decodeURIComponent(backendPath), action];
+        var script = action === "status" || action === "setup" ? installerPath : backendPath;
+        // Status/setup must not create bytecode in the watched plugin directory.
+        backend.command = ["python3", "-B", decodeURIComponent(script), action];
         backend.running = true;
     }
-    function load() { request("list", null); }
+    function load() { request("status", null); }
+    function finishRequest() {
+        if (!busy || !processExited || !received || !stderrReceived) return;
+        busy = false;
+        if (processExitCode !== 0) {
+            var message = "";
+            try { message = JSON.parse(responseText).error || ""; } catch (err) {}
+            error = message || stderrText.trim().slice(0, 2000) || "Command failed with status " + processExitCode + ".";
+            return;
+        }
+        if (stderrText.trim()) {
+            error = stderrText.trim().slice(0, 2000);
+            return;
+        }
+        consume(responseText);
+    }
+    function followUp(action) {
+        // Leave the completed Process signal handler before starting another command.
+        Qt.callLater(function() { if (!busy) request(action, null); });
+    }
     function consume(raw) {
-        received = true;
         try {
             var result = JSON.parse(raw);
             if (!result.ok) { error = result.error || "The backend rejected the request."; return; }
+            if (requestAction === "status") {
+                if (typeof result.setupRequired !== "boolean") throw new Error("Missing setup status");
+                setupRequired = result.setupRequired;
+                if (setupRequired) {
+                    snapshot = null;
+                    draft = {version: 1, overrides: {}, additions: []};
+                    confirmAction = "setup";
+                    Qt.callLater(function() { setupCancel.forceActiveFocus(); });
+                } else followUp("list");
+                return;
+            }
+            if (requestAction === "setup") {
+                if (result.mode !== "setup" || result.shortcuts_unchanged !== true || !result.backup)
+                    throw new Error("Setup did not return a verified result");
+                setupRequired = false;
+                confirmAction = "";
+                setupNotice = "Setup complete. Backup: " + result.backup;
+                followUp("list");
+                return;
+            }
             snapshot = result;
             draft = Model.clone(result.state);
-            notice = result.backup ? "Applied. Backup saved before reload." : "";
+            notice = result.backup ? "Applied. Backup saved before reload." : setupNotice;
         } catch (err) { error = "Could not read the backend response: " + err; }
     }
     function apply() {
@@ -202,7 +253,13 @@ Item {
         next[key] = !next[key]; editedOptions = next; formDirty = true;
     }
     function confirm() {
-        var action = confirmAction; confirmAction = "";
+        if (busy) return;
+        var action = confirmAction;
+        if (action === "setup") {
+            if (setupRequired) request("setup", null);
+            return;
+        }
+        confirmAction = "";
         if (action === "systemReset" && canResetSystemDefault) {
             draft = Model.resetSystemDefault(draft, editingRow);
             editing = false; formDirty = false;
@@ -252,13 +309,21 @@ Item {
         onStarted: {
             if (root.pendingRequest) { write(root.pendingRequest + "\n"); stdinEnabled = false; }
         }
-        stdout: StdioCollector { onStreamFinished: root.consume(text) }
-        stderr: StdioCollector { onStreamFinished: if (text.trim()) root.error = text.trim().slice(0, 2000) }
+        stdout: StdioCollector {
+            onStreamFinished: {
+                root.responseText = text; root.received = true;
+                root.finishRequest();
+            }
+        }
+        stderr: StdioCollector {
+            onStreamFinished: {
+                root.stderrText = text; root.stderrReceived = true;
+                root.finishRequest();
+            }
+        }
         onExited: function(exitCode, exitStatus) {
-            root.busy = false;
-            Qt.callLater(function() {
-                if (!root.received && !root.error) root.error = "Backend exited without a response, status " + exitCode + ".";
-            });
+            root.processExitCode = exitCode; root.processExited = true;
+            root.finishRequest();
         }
     }
 
@@ -305,7 +370,7 @@ Item {
             MouseArea { anchors.fill: parent }
             Keys.onEscapePressed: {
                 if (root.recording) root.cancelRecording();
-                else if (root.confirmAction) root.confirmAction = "";
+                else if (root.confirmAction) { if (!root.busy) root.confirmAction = ""; }
                 else if (root.editing) {
                     if (root.formDirty) root.confirmAction = "cancelEdit";
                     else root.editing = false;
@@ -431,13 +496,14 @@ Item {
                             }
                             MouseArea { id: rowMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.editRow(bindingRow.modelData) }
                         }
-                        Label { anchors.centerIn: parent; visible: bindingList.count === 0; text: root.busy ? "Loading bindings…" : "No matching bindings" }
+                        Label { anchors.centerIn: parent; visible: bindingList.count === 0; text: root.busy ? "Loading bindings…" : root.setupRequired ? "Set up the keybinding loader to get started" : "No matching bindings" }
                     }
                 }
                 Label { Layout.fillWidth: true; visible: !!root.error; text: root.error; color: Color.urgent }
                 RowLayout {
                     Layout.fillWidth: true
                     Label { Layout.fillWidth: true; text: root.busy ? "Working…" : root.changeCount ? root.changeCount + " staged change(s) · not applied" : root.notice || "Changes stay here until you apply them."; color: root.changeCount ? Color.accent : root.secondaryText }
+                    Action { text: "Set up keybindings…"; visible: root.setupRequired; onClicked: root.confirmAction = "setup" }
                     Action { text: root.changeCount ? "Discard / reload…" : "Reload"; onClicked: root.changeCount ? root.confirmAction = "discard" : root.load() }
                     Action { text: "Apply changes"; selected: true; enabled: !!root.snapshot && root.changeCount > 0 && !root.busy; onClicked: root.apply() }
                 }
@@ -538,18 +604,20 @@ Item {
                         id: confirmation
                         anchors.left: parent.left; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                         anchors.margins: Style.space(20); spacing: Style.space(18)
-                        Label { Layout.fillWidth: true; font.bold: true; text: root.confirmAction === "systemReset" ? "Reset to system default?" : root.confirmAction === "delete" ? "Delete this binding?" : root.confirmAction === "orphans" ? "Remove stale overrides?" : "Discard unsaved changes?" }
+                        Label { Layout.fillWidth: true; font.bold: true; text: root.confirmAction === "setup" ? (root.busy ? "Setting up keybindings…" : "Set up keybindings?") : root.confirmAction === "systemReset" ? "Reset to system default?" : root.confirmAction === "delete" ? "Delete this binding?" : root.confirmAction === "orphans" ? "Remove stale overrides?" : "Discard unsaved changes?" }
                         Label {
                             Layout.fillWidth: true
-                            text: root.confirmAction === "systemReset" ? "Restore this binding's default shortcut, original action, behavior, and category. Other bindings are untouched. This stays staged until Apply."
+                            text: root.confirmAction === "setup" ? "The editor needs a one-time Hyprland loader. Confirm backs up your configuration, adds loader blocks to ~/.config/hypr/hyprland.lua, creates settings and a launcher entry, and reloads Hyprland. Your shortcuts are checked for changes; failed setup attempts rollback. No system packages or elevated privileges are needed. Close other configuration editors before continuing."
+                                : root.confirmAction === "systemReset" ? "Restore this binding's default shortcut, original action, behavior, and category. Other bindings are untouched. This stays staged until Apply."
                                 : root.confirmAction === "delete" ? "This stages the deletion. Inherited bindings can be restored, and nothing changes until Apply."
                                 : root.confirmAction === "orphans" ? "Only overrides whose original binding is missing will be removed. This is staged until Apply."
                                 : "Your unsaved edits will be discarded. Applied bindings are not changed."
                         }
+                        Label { Layout.fillWidth: true; visible: root.confirmAction === "setup" && !!root.error; text: root.error; color: Color.urgent }
                         RowLayout {
                             Item { Layout.fillWidth: true }
-                            Action { text: "Keep editing"; onClicked: root.confirmAction = "" }
-                            Action { text: "Confirm"; foreground: Color.urgent; onClicked: root.confirm() }
+                            Action { id: setupCancel; text: root.confirmAction === "setup" ? "Not now" : "Keep editing"; onClicked: root.confirmAction = "" }
+                            Action { objectName: "confirmActionButton"; text: "Confirm"; foreground: root.confirmAction === "setup" ? Color.accent : Color.urgent; onClicked: root.confirm() }
                         }
                     }
                 }
