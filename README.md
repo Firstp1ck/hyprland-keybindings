@@ -2,13 +2,13 @@
 
 Browse Hyprland shortcuts by category, change existing bindings, and create or delete bindings in an Omarchy-themed panel.
 
-Version 0.2.3 targets Omarchy 4 with Lua-based Hyprland 0.56.2 and Quickshell 0.3.1. Older `.conf`-based setups are not supported. This is a community plugin, not an official Omarchy component.
+Version 0.3.0 targets Omarchy 4 with Lua-based Hyprland 0.56.2 and Quickshell 0.3.1. Older `.conf`-based setups are not supported. This is a community plugin, not an official Omarchy component.
 
 ## Main Window
 
 ![Omarchy keybinding editor with category navigation, shortcut rows, search, and a shared-shortcut warning](preview.png)
 
-Browse categories in the left sidebar or use the warning button next to search to find shared shortcuts. The panel follows your Omarchy theme.
+Browse categories in the left sidebar or use the warning button next to search to find shared shortcuts. The panel follows your Omarchy theme. This screenshot predates the Import and Export buttons.
 
 ## What you can do
 
@@ -19,6 +19,7 @@ Browse categories in the left sidebar or use the warning button next to search t
 - Set a category and common behavior flags such as repeat or on-release.
 - Delete custom bindings, disable inherited bindings, and restore originals.
 - See shared-shortcut warnings without being prevented from saving.
+- Export your saved or staged keybind map and import app-created maps with Merge or Replace.
 
 ## Open
 
@@ -41,6 +42,39 @@ Nothing is applied until step 5. Deletion and **Reset to system default** also r
 While recording, bare Escape or **Cancel recording** cancels without changing the field. Modified Escape can be recorded. The recorder waits until keys are released and stops on timeout, lost inhibition, or close. It requests compositor shortcut inhibition, but reserved or inhibition-bypass shortcuts may still run. Do not record destructive shortcuts just to test the editor.
 
 Only enter shell commands you trust. The editor never runs a binding command as a preview, but Hyprland runs it when its shortcut is triggered. Keeping the original action is the safest choice when you only want to move a shortcut.
+
+## Import and export maps
+
+Maps contain your editor customizations and custom command bindings, not a complete copy of your desktop configuration. Only this app's `.keymap.json` files are supported, not arbitrary Lua or `.conf` files.
+
+Both dialogs default to `~/.config/hypr/keybindings-editor/exports/`, beside the saved keybindings. If you use a custom `XDG_CONFIG_HOME`, the folder follows that setting. The app creates it on the first successful export, not when browsing. Existing exports elsewhere are not moved.
+
+### Export
+
+1. Choose **Export…** and name the map.
+2. Keep **Saved map**, or choose **Staged map** to include your staged changes. Unstaged form edits are excluded.
+3. Click **Save map**. The app validates and saves to the timestamped filename shown in the shared exports folder, without a separate Review step.
+
+Use **Choose file…** or edit the path if you want another location. Apart from the dedicated exports folder, configuration, settings-backup, state and plugin directories remain protected. This is optional. Existing files still require **Confirm overwrite**. Changing the map name updates the suggested filename unless you have chosen a path yourself.
+
+Commands and descriptions may contain private paths or secrets. Review the exported file before sharing it. Resolve stale overrides before exporting; the editor will not silently leave them out.
+
+### Import
+
+Only import commands you trust. They are not run during preview, but can run when a shortcut is pressed after Apply.
+
+1. Choose **Import…**. The app lists valid maps in the shared exports folder, showing their names, filenames and binding counts.
+2. Optionally use **Choose directory…**, or edit the directory and press **Refresh**. Select a listed map to open its preview.
+3. Use **Merge** to keep unrelated edits, or **Replace** to replace all editor customizations, including your current draft.
+4. Review before/after values and commands. Resolve conflicting fields, select compatible local actions for unmatched entries, or skip them. Shared-shortcut warnings remain advisory.
+5. Choose **Stage import**. Replace requires another confirmation; a partial replacement also requires accepting the skipped entries.
+6. Review the main list, then **Apply changes**. **Undo import** restores the previous draft until another draft edit, reload, or Apply.
+
+The browser checks file contents, not just filenames. Invalid, unreadable, oversized or special files are excluded with a count. Scans cover only the selected directory, not subdirectories. Very large directories return an error instead of an incomplete list. If a selected file has changed, refresh and review it again. File-format validation does not make its commands trustworthy.
+
+Replace never rewrites your underlying Lua configuration. Removing an old customization restores its captured base binding. Importing an empty map in Replace mode therefore resets every editor customization, not every shortcut on your system.
+
+On another machine, commands, paths, applications, layouts, and submaps may differ. Existing Lua actions stay on the receiving machine; they are not copied into the map. If a file or configuration changes during review, start a fresh preview. Cancel or timeout leaves the draft unchanged; if an export was already saving, check the destination before retrying.
 
 ## Install
 

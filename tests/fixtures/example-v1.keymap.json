@@ -1,0 +1,18 @@
+{
+  "format": "omarchy-keybindings-map",
+  "version": 1,
+  "name": "Example custom map",
+  "producer": {"app": "firstpick.keybindings", "version": "0.2.3"},
+  "overrides": [],
+  "additions": [
+    {
+      "id": "custom-entry-1",
+      "keys": "SUPER + SHIFT + F12",
+      "description": "Print an example message",
+      "category": "Custom",
+      "command": "printf 'Example shortcut\\n'",
+      "submap": "",
+      "options": {}
+    }
+  ]
+}

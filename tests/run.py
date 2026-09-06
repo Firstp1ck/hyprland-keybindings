@@ -29,4 +29,6 @@ run(["python3", "tests/catalog_cli_smoke.py"])
 if args.qml:
     run(["python3", "tests/qml_smoke.py"])
     run(["python3", "tests/first_open_qml_smoke.py"])
+    run(["python3", "tests/keymap_qml_smoke.py"])
+    run(["python3", "tests/keymap_process_qml.py"])
 print("All requested checks passed.")

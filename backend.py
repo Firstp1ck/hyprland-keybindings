@@ -10,13 +10,24 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
+import signal
 import subprocess
 import sys
 import tempfile
 import time
 import uuid
 
+# Resolve the bundled module even when install.py loads this file by absolute path.
+import importlib.util
+_map_spec = importlib.util.spec_from_file_location("keybindings_map", Path(__file__).with_name("keymap.py"))
+keymap = importlib.util.module_from_spec(_map_spec)
+_map_spec.loader.exec_module(keymap)
+
 MAX_BYTES = 2_000_000
+MAX_DIRECTORY_ENTRIES = 5000
+MAX_DIRECTORY_BYTES = 32_000_000
+DIRECTORY_TIMEOUT = 10
 FLAGS = {"locked", "release", "click", "drag", "long_press", "repeating", "non_consuming", "auto_consuming", "mouse", "transparent", "ignore_mods", "dont_inhibit", "submap_universal", "allow_input_capture"}
 MODS = {"SUPER", "SHIFT", "CTRL", "ALT", "MOD2", "MOD3", "MOD5"}
 ALIASES = {"CONTROL": "CTRL", "WIN": "SUPER", "LOGO": "SUPER"}
@@ -26,6 +37,10 @@ HEADER = "-- omarchy-keybindings-json: "
 
 
 class EditorError(Exception):
+    pass
+
+
+class TransferCancelled(EditorError):
     pass
 
 
@@ -175,6 +190,34 @@ def run(args, timeout=8):
     return result.stdout.strip()
 
 
+def map_read(path, missing=False):
+    """Never block opening a FIFO, and do not follow a final-component symlink."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        if missing: return None, None
+        raise EditorError("Map file is missing.")
+    with os.fdopen(fd, "rb") as file:
+        before = os.fstat(file.fileno())
+        if not stat.S_ISREG(before.st_mode): raise EditorError("Choose a regular map file.")
+        raw = file.read(MAX_BYTES + 1)
+        after = os.fstat(file.fileno())
+    if len(raw) > MAX_BYTES: raise EditorError("Map file exceeds the 2 MB limit.")
+    # QML numbers cannot roundtrip nanosecond timestamps or large inode numbers.
+    signature = lambda s: [str(v) for v in (s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)]
+    if signature(before) != signature(after): raise EditorError("Map file changed while reading. Try again.")
+    return raw, {"stat": signature(after), "digest": revision(raw)}
+
+
+def map_path(value):
+    text(value, "Map path", 4096, False)
+    path = Path(value)
+    if not path.is_absolute() or path.suffix != ".json" or not path.name.endswith(".keymap.json"):
+        raise EditorError("Choose an absolute local path ending in .keymap.json.")
+    # Resolve the parent only so a final symlink cannot disappear before checking it.
+    return path.parent.resolve(strict=True) / path.name
+
+
 class Store:
     def __init__(self, config=None, state_dir=None, runner=run):
         home = Path.home()
@@ -183,6 +226,95 @@ class Store:
         self.path = self.config / "overrides.lua"
         self.catalog_path = self.state_dir / "catalog.json"
         self.runner = runner
+
+    def export_directory(self):
+        # Resolve the settings root, never the new child: an exports symlink is not trusted.
+        return self.config.resolve() / "exports"
+
+    def export_path(self, value):
+        text(value, "Map path", 4096, False)
+        raw = Path(value)
+        if not raw.is_absolute() or not raw.name.endswith(".keymap.json"):
+            raise EditorError("Choose an absolute local path ending in .keymap.json.")
+        default = self.export_directory()
+        anchored_parent = raw.parent.parent.resolve(strict=True) / raw.parent.name
+        if anchored_parent == default:
+            if default.is_symlink() or default.exists() and not default.is_dir():
+                raise EditorError("The exports directory must be a real directory, not a symlink or file.")
+            path = default / raw.name
+        else:
+            path = map_path(value)
+        if path.parent == default:
+            if default.is_symlink(): raise EditorError("The exports directory must not be a symlink.")
+            return path
+        home_config = Path(os.getenv("XDG_CONFIG_HOME", Path.home() / ".config")).resolve()
+        protected = (self.config.resolve(), self.state_dir.resolve(), home_config, Path(__file__).resolve().parent)
+        if any(path.is_relative_to(root) for root in protected):
+            raise EditorError("Export to the dedicated exports folder or outside application and configuration directories.")
+        return path
+
+    def list_maps(self, request):
+        keymap.fields(request, {"directory"}, "directory request")
+        value = text(request["directory"], "Map directory", 4096)
+        path = Path(value) if value else self.export_directory()
+        if not path.is_absolute(): raise EditorError("Choose an absolute local directory.")
+        if path.is_symlink(): raise EditorError("Choose a real directory, not a symlink.")
+        path = path.resolve()
+        result = {"ok": True, "action": "list-maps", "directory": str(path), "files": [], "skipped": 0, "exists": path.is_dir()}
+        if not path.exists() and path == self.export_directory(): return result
+        if not path.is_dir(): raise EditorError("Map directory is missing or is not a directory.")
+        codec = keymap.Codec(validate_state, text, keys, FLAGS)
+        deadline = time.monotonic() + DIRECTORY_TIMEOUT
+        total = 0
+        with os.scandir(path) as entries:
+            for index, entry in enumerate(entries):
+                if index >= MAX_DIRECTORY_ENTRIES:
+                    raise EditorError("Directory has too many entries. Choose a smaller directory.")
+                if time.monotonic() > deadline:
+                    raise EditorError("Directory scan timed out. Choose a smaller directory.")
+                if not entry.name.endswith(".keymap.json"): continue
+                attempted_read = False
+                size = 0
+                try:
+                    text(entry.name, "Map filename", 255, False)
+                    if not entry.is_file(follow_symlinks=False):
+                        result["skipped"] += 1
+                        continue
+                    size = entry.stat(follow_symlinks=False).st_size
+                    if size > MAX_BYTES:
+                        result["skipped"] += 1
+                        continue
+                    # Bound attempted reads, including files that grow or fail validation.
+                    total += size
+                    if total > MAX_DIRECTORY_BYTES:
+                        raise OverflowError("Directory contains too much map data. Choose a smaller directory.")
+                    attempted_read = True
+                    raw, _ = map_read(Path(entry.path))
+                    attempted_read = False
+                    total += max(0, len(raw) - size)
+                    if total > MAX_DIRECTORY_BYTES:
+                        raise OverflowError("Directory contains too much map data. Choose a smaller directory.")
+                    document = codec.validate(keymap.loads(raw))
+                    result["files"].append({"filename": entry.name, "path": str(path / entry.name),
+                        "name": document["name"], "producer": document["producer"],
+                        "overrides": len(document["overrides"]), "additions": len(document["additions"]),
+                        "file": revision(raw)})
+                except TransferCancelled:
+                    raise
+                except OverflowError as exc:
+                    raise EditorError(str(exc)) from exc
+                except (EditorError, OSError, ValueError, TypeError, KeyError):
+                    if attempted_read:
+                        total += max(0, MAX_BYTES + 1 - size)
+                        if total > MAX_DIRECTORY_BYTES:
+                            raise EditorError("Directory contains too much unreadable map data. Choose a smaller directory.")
+                    result["skipped"] += 1
+                if time.monotonic() > deadline:
+                    raise EditorError("Directory scan timed out. Choose a smaller directory.")
+        result["files"].sort(key=lambda row: (row["filename"].casefold(), row["filename"]))
+        if len(keymap.encoded(result)) > MAX_BYTES:
+            raise EditorError("Directory list exceeds the response limit. Choose a smaller directory.")
+        return result
 
     def catalog(self):
         try: data = json.loads(read_bounded(self.catalog_path))
@@ -199,7 +331,93 @@ class Store:
         orphans = sorted(set(state["overrides"]) - ids)
         if orphans: warnings.append(f"{len(orphans)} override(s) no longer match the configuration. Review or reset these stale overrides.")
         return {"ok": True, "revision": revision(raw), "generation": catalog["generation"],
-                "rows": catalog["rows"], "state": state, "warnings": warnings, "orphans": orphans}
+                "rows": catalog["rows"], "state": state, "warnings": warnings, "orphans": orphans,
+                "exportDirectory": str(self.export_directory())}
+
+    def map_snapshot(self, request):
+        snapshot = self.snapshot()
+        if request["revision"] != snapshot["revision"] or request["generation"] != snapshot["generation"]:
+            raise EditorError("Bindings changed since this preview loaded. Reload before importing or exporting.")
+        return snapshot
+
+    def transfer(self, action, request):
+        common = {"revision", "generation", "state", "path"}
+        importing = action in ("preview-import", "stage-import")
+        extra = {"mode", "resolutions", "file"} if importing else {"name", "source"}
+        if action == "stage-import": extra |= {"preview", "confirmReplace", "confirmPartial"}
+        if action == "export-map": extra |= {"destination", "preview"}
+        keymap.fields(request, common | extra, "map request")
+        snap = self.map_snapshot(request)
+        draft = validate_state(request["state"])
+        codec = keymap.Codec(validate_state, text, keys, FLAGS)
+        path = map_path(request["path"]) if importing else self.export_path(request["path"])
+        if importing:
+            raw, identity = map_read(path)
+            if request["file"] is not None and request["file"] != revision(raw):
+                raise EditorError("Map file changed. Start a fresh preview and review all choices again.")
+            result = codec.plan(keymap.loads(raw), draft, snap["rows"], request["mode"], request["resolutions"])
+            if len(serialize(result["state"])) > MAX_BYTES:
+                raise EditorError("Imported state exceeds the managed-file limit.")
+            result["file"] = revision(raw)
+            result["preview"] = keymap.digest({"revision": snap["revision"], "generation": snap["generation"],
+                "draft": draft, "file": identity, "path": str(path), "result": result})
+            if action == "stage-import":
+                if request["preview"] != result["preview"]:
+                    raise EditorError("File, choices, or draft changed. Review a fresh preview before staging.")
+                if result["blocked"]: raise EditorError("Resolve or skip blocked entries before staging.")
+                if type(request["confirmReplace"]) is not bool or type(request["confirmPartial"]) is not bool:
+                    raise EditorError("Invalid replacement confirmation.")
+                if request["mode"] == "replace" and not request["confirmReplace"]:
+                    raise EditorError("Confirm replacement of editor customizations first.")
+                if request["mode"] == "replace" and result["skipped"] and not request["confirmPartial"]:
+                    raise EditorError("Confirm the losses in this partial replacement first.")
+            self.map_snapshot(request)
+            result.update(ok=True, action=action)
+            if len(keymap.encoded(result)) > MAX_BYTES: raise EditorError("Preview exceeds the response limit. Use a smaller map.")
+            return result
+        if request["source"] not in ("saved", "staged"): raise EditorError("Choose Saved map or Staged map.")
+        state = snap["state"] if request["source"] == "saved" else draft
+        if len(serialize(state)) > MAX_BYTES: raise EditorError("Exported state exceeds the managed-file limit.")
+        version = json.loads(Path(__file__).with_name("manifest.json").read_text())["version"]
+        document = codec.export(state, snap["rows"], request["name"], version)
+        raw = keymap.encoded(document) + b"\n"
+        if len(raw) > MAX_BYTES: raise EditorError("Export exceeds the file size limit.")
+        _, destination = map_read(path, missing=True)
+        preview = keymap.digest({"document": document, "path": str(path), "destination": destination,
+            "revision": snap["revision"], "generation": snap["generation"], "draft": draft})
+        result = {"ok": True, "action": action, "destination": destination, "preview": preview,
+            "path": str(path), "overrides": len(document["overrides"]), "additions": len(document["additions"]),
+            "disabled": sum(e["patch"].get("disabled") is True for e in document["overrides"])}
+        if action == "export-check": return result
+        if request["destination"] != destination or request["preview"] != preview:
+            raise EditorError("Export destination or map changed. Review export again.")
+        if path.parent == self.export_directory():
+            # Only a validated, consented export may create this one dedicated child.
+            self.map_snapshot(request)
+            try: path.parent.mkdir(mode=0o700)
+            except FileExistsError: pass
+            if path.parent.is_symlink() or not path.parent.is_dir():
+                raise EditorError("The exports directory must be a real directory.")
+        # Write all data before the final checks; errors before commit leave the old file intact.
+        fd, temp = tempfile.mkstemp(prefix=".keymap-export-", dir=path.parent)
+        try:
+            with os.fdopen(fd, "wb") as file:
+                os.fchmod(file.fileno(), 0o600)
+                file.write(raw); file.flush(); os.fsync(file.fileno())
+            self.map_snapshot(request)
+            if map_read(path, missing=True)[1] != destination:
+                raise EditorError("Export destination changed during save. Nothing was replaced.")
+            if destination is None:
+                # Atomic no-clobber commit for a new destination.
+                os.link(temp, path)
+            else:
+                os.replace(temp, path)
+            directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try: os.fsync(directory)
+            finally: os.close(directory)
+        finally:
+            with contextlib.suppress(FileNotFoundError): os.unlink(temp)
+        return result
 
     def validate_reload(self, previous_generation):
         output = self.runner(["hyprctl", "reload"])
@@ -268,19 +486,26 @@ class Store:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["list", "apply"])
+    parser.add_argument("action", choices=["list", "apply", "list-maps", "export-check", "export-map", "preview-import", "stage-import"])
     args = parser.parse_args()
     os.umask(0o077)
+    if args.action not in ("list", "apply"):
+        def cancelled(signum, frame):
+            raise TransferCancelled("Transfer cancelled. Check the destination if an export had already committed.")
+        signal.signal(signal.SIGTERM, cancelled)
     try:
         store = Store()
         if args.action == "list": result = store.snapshot()
         else:
             raw = sys.stdin.buffer.read(MAX_BYTES + 1)
-            if len(raw) > MAX_BYTES: raise EditorError("Apply request is too large.")
-            result = store.apply(json.loads(raw))
+            if len(raw) > MAX_BYTES: raise EditorError("Request is too large.")
+            request = keymap.loads(raw)
+            if args.action == "apply": result = store.apply(request)
+            elif args.action == "list-maps": result = store.list_maps(request)
+            else: result = store.transfer(args.action, request)
         print(json.dumps(result, ensure_ascii=True))
         return 0
-    except (EditorError, OSError, ValueError, KeyError, TypeError) as exc:
+    except (EditorError, OSError, ValueError, KeyError, TypeError, RecursionError) as exc:
         print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=True))
         return 1
 

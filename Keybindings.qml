@@ -38,6 +38,13 @@ Item {
     property string responseText: ""
     property string stderrText: ""
     property string requestAction: ""
+    property var importUndo: null
+    property bool importingDraft: false
+    property string pendingTransfer: ""
+    property bool transferTimedOut: false
+    property string transferStopReason: ""
+    property alias transferPanel: mapTransfer
+    onDraftChanged: if (!importingDraft) importUndo = null
     property bool setupRequired: false
     property string setupNotice: ""
     property var recordingState: Recorder.idle()
@@ -79,6 +86,7 @@ Item {
     }
     function close() {
         abortRecording("");
+        if (mapTransfer.visible && !busy) mapTransfer.cancel();
         if (busy) return;
         if (changeCount || formDirty) { confirmAction = "close"; return; }
         editing = false;
@@ -86,6 +94,7 @@ Item {
     }
     function dismiss() {
         abortRecording("");
+        if (mapTransfer.visible) { mapTransfer.cancel(); return; }
         if (busy) return;
         if (changeCount || formDirty) { confirmAction = "close"; return; }
         if (shell && typeof shell.hide === "function") shell.hide((manifest && manifest.id) || "firstpick.keybindings");
@@ -93,7 +102,7 @@ Item {
     }
     function request(action, data) {
         if (busy) return;
-        busy = true; error = ""; notice = ""; received = false;
+        busy = true; error = ""; notice = ""; received = false; transferTimedOut = false; transferStopReason = "";
         stderrReceived = false; processExited = false; processExitCode = 0;
         responseText = ""; stderrText = ""; requestAction = action;
         pendingRequest = data ? JSON.stringify(data) : "";
@@ -103,18 +112,55 @@ Item {
         backend.command = ["python3", "-B", decodeURIComponent(script), action];
         backend.running = true;
     }
-    function load() { request("status", null); }
+    function load() { importUndo = null; request("status", null); }
+    function focusAfterTransfer() {
+        Qt.callLater(function() { if (opened && !editing && !confirmAction && !busy) search.forceActiveFocus(); });
+    }
+    function openTransfer(kind) {
+        if (!snapshot || busy) return;
+        abortRecording("");
+        if (editing && formDirty) { pendingTransfer = kind; confirmAction = "transferDirty"; return; }
+        editing = false;
+        mapTransfer.begin(kind);
+    }
+    function cancelTransferRequest() {
+        if (!busy || ["list-maps", "export-check", "export-map", "preview-import", "stage-import"].indexOf(requestAction) < 0) return;
+        transferTimedOut = true;
+        transferStopReason = "Transfer cancelled.";
+        backend.running = false;
+    }
+    function stageImported(state) {
+        var before = Model.clone(draft);
+        importingDraft = true;
+        draft = Model.clone(state);
+        importingDraft = false;
+        importUndo = before;
+        notice = "Map import staged. Review, then Apply changes to activate it.";
+    }
+    function undoImport() {
+        if (!importUndo || busy) return;
+        var before = importUndo;
+        draft = Model.clone(before); importUndo = null;
+        notice = "Import undone. Previous draft restored.";
+    }
     function finishRequest() {
         if (!busy || !processExited || !received || !stderrReceived) return;
         busy = false;
+        if (transferTimedOut) {
+            error = (transferStopReason || "Transfer timed out.") + " Review again before retrying. If exporting, check the destination for a completed file.";
+            mapTransfer.failed();
+            return;
+        }
         if (processExitCode !== 0) {
             var message = "";
             try { message = JSON.parse(responseText).error || ""; } catch (err) {}
             error = message || stderrText.trim().slice(0, 2000) || "Command failed with status " + processExitCode + ".";
+            if (mapTransfer.visible) mapTransfer.failed();
             return;
         }
         if (stderrText.trim()) {
             error = stderrText.trim().slice(0, 2000);
+            if (mapTransfer.visible) mapTransfer.failed();
             return;
         }
         consume(responseText);
@@ -126,7 +172,7 @@ Item {
     function consume(raw) {
         try {
             var result = JSON.parse(raw);
-            if (!result.ok) { error = result.error || "The backend rejected the request."; return; }
+            if (!result.ok) { error = result.error || "The backend rejected the request."; if (mapTransfer.visible) mapTransfer.failed(); return; }
             if (requestAction === "status") {
                 if (typeof result.setupRequired !== "boolean") throw new Error("Missing setup status");
                 setupRequired = result.setupRequired;
@@ -147,12 +193,17 @@ Item {
                 followUp("list");
                 return;
             }
+            if (["list-maps", "export-check", "export-map", "preview-import", "stage-import"].indexOf(requestAction) >= 0) {
+                mapTransfer.consume(result);
+                return;
+            }
             snapshot = result;
             draft = Model.clone(result.state);
             notice = result.backup ? "Applied. Backup saved before reload." : setupNotice;
-        } catch (err) { error = "Could not read the backend response: " + err; }
+        } catch (err) { error = "Could not read the backend response: " + err; if (mapTransfer.visible) mapTransfer.failed(); }
     }
     function apply() {
+        importUndo = null;
         request("apply", {revision: snapshot.revision, generation: snapshot.generation, state: draft});
     }
     function editRow(row) {
@@ -260,7 +311,10 @@ Item {
             return;
         }
         confirmAction = "";
-        if (action === "systemReset" && canResetSystemDefault) {
+        if (action === "transferDirty") {
+            editing = false; formDirty = false;
+            openTransfer(pendingTransfer);
+        } else if (action === "systemReset" && canResetSystemDefault) {
             draft = Model.resetSystemDefault(draft, editingRow);
             editing = false; formDirty = false;
             notice = changeCount ? "System default staged. Apply changes to save it." : "This binding uses its system default.";
@@ -302,6 +356,15 @@ Item {
         interval: 15000
         running: root.recordingState.phase === "listening" || root.recordingState.phase === "releasing"
         onTriggered: root.abortRecording("Recording timed out. Shortcut unchanged.")
+    }
+
+    Timer {
+        interval: 15000
+        running: root.busy && ["list-maps", "export-check", "export-map", "preview-import", "stage-import"].indexOf(root.requestAction) >= 0
+        onTriggered: {
+            root.transferTimedOut = true;
+            backend.running = false;
+        }
     }
 
     Process {
@@ -354,7 +417,7 @@ Item {
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.namespace: "omarchy-keybinding-editor"
         WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.keyboardFocus: root.opened ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+        WlrLayershell.keyboardFocus: root.opened && !mapTransfer.picking ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
         Rectangle { anchors.fill: parent; color: Color.menu.scrim }
         MouseArea { anchors.fill: parent; onClicked: root.dismiss() }
@@ -371,6 +434,7 @@ Item {
             Keys.onEscapePressed: {
                 if (root.recording) root.cancelRecording();
                 else if (root.confirmAction) { if (!root.busy) root.confirmAction = ""; }
+                else if (mapTransfer.visible) mapTransfer.cancel();
                 else if (root.editing) {
                     if (root.formDirty) root.confirmAction = "cancelEdit";
                     else root.editing = false;
@@ -380,7 +444,7 @@ Item {
                 anchors.fill: parent
                 anchors.margins: Style.space(22)
                 spacing: Style.space(14)
-                enabled: !root.editing && !root.confirmAction
+                enabled: !root.editing && !root.confirmAction && !mapTransfer.visible
                 RowLayout {
                     Layout.fillWidth: true
                     ColumnLayout {
@@ -388,6 +452,8 @@ Item {
                         Label { text: "OMARCHY  /  HYPRLAND"; color: Color.accent; font.pixelSize: Style.font.caption }
                     }
                     Item { Layout.fillWidth: true }
+                    Action { text: "Import…"; enabled: !!root.snapshot && !root.busy; onClicked: root.openTransfer("import") }
+                    Action { text: "Export…"; enabled: !!root.snapshot && !root.busy; onClicked: root.openTransfer("export") }
                     Action { text: "+ New binding"; enabled: !!root.snapshot && !root.busy; onClicked: root.editRow(null) }
                     Action { text: "Close"; onClicked: root.dismiss() }
                 }
@@ -503,6 +569,7 @@ Item {
                 RowLayout {
                     Layout.fillWidth: true
                     Label { Layout.fillWidth: true; text: root.busy ? "Working…" : root.changeCount ? root.changeCount + " staged change(s) · not applied" : root.notice || "Changes stay here until you apply them."; color: root.changeCount ? Color.accent : root.secondaryText }
+                    Action { text: "Undo import"; visible: !!root.importUndo; onClicked: root.undoImport() }
                     Action { text: "Set up keybindings…"; visible: root.setupRequired; onClicked: root.confirmAction = "setup" }
                     Action { text: root.changeCount ? "Discard / reload…" : "Reload"; onClicked: root.changeCount ? root.confirmAction = "discard" : root.load() }
                     Action { text: "Apply changes"; selected: true; enabled: !!root.snapshot && root.changeCount > 0 && !root.busy; onClicked: root.apply() }
@@ -592,6 +659,11 @@ Item {
                     }
                 }
             }
+            MapTransfer {
+                id: mapTransfer
+                anchors.fill: parent
+                host: root
+            }
             Rectangle {
                 anchors.fill: parent; visible: !!root.confirmAction; color: Color.menu.scrim
                 MouseArea { anchors.fill: parent }
@@ -604,10 +676,11 @@ Item {
                         id: confirmation
                         anchors.left: parent.left; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                         anchors.margins: Style.space(20); spacing: Style.space(18)
-                        Label { Layout.fillWidth: true; font.bold: true; text: root.confirmAction === "setup" ? (root.busy ? "Setting up keybindings…" : "Set up keybindings?") : root.confirmAction === "systemReset" ? "Reset to system default?" : root.confirmAction === "delete" ? "Delete this binding?" : root.confirmAction === "orphans" ? "Remove stale overrides?" : "Discard unsaved changes?" }
+                        Label { Layout.fillWidth: true; font.bold: true; text: root.confirmAction === "transferDirty" ? "Stage or discard the open form?" : root.confirmAction === "setup" ? (root.busy ? "Setting up keybindings…" : "Set up keybindings?") : root.confirmAction === "systemReset" ? "Reset to system default?" : root.confirmAction === "delete" ? "Delete this binding?" : root.confirmAction === "orphans" ? "Remove stale overrides?" : "Discard unsaved changes?" }
                         Label {
                             Layout.fillWidth: true
-                            text: root.confirmAction === "setup" ? "One-time setup backs up and updates hyprland.lua, adds a launcher entry, and reloads Hyprland. It checks that your keybindings stay unchanged."
+                            text: root.confirmAction === "transferDirty" ? "Stage the form before opening the map dialog, discard only the form, or keep editing. Existing staged changes are preserved."
+                                : root.confirmAction === "setup" ? "One-time setup backs up and updates hyprland.lua, adds a launcher entry, and reloads Hyprland. It checks that your keybindings stay unchanged."
                                 : root.confirmAction === "systemReset" ? "Restore this binding's default shortcut, original action, behavior, and category. Other bindings are untouched. This stays staged until Apply."
                                 : root.confirmAction === "delete" ? "This stages the deletion. Inherited bindings can be restored, and nothing changes until Apply."
                                 : root.confirmAction === "orphans" ? "Only overrides whose original binding is missing will be removed. This is staged until Apply."
@@ -617,7 +690,8 @@ Item {
                         RowLayout {
                             Item { Layout.fillWidth: true }
                             Action { id: setupCancel; text: root.confirmAction === "setup" ? "Not now" : "Keep editing"; onClicked: root.confirmAction = "" }
-                            Action { objectName: "confirmActionButton"; text: "Confirm"; foreground: root.confirmAction === "setup" ? Color.accent : Color.urgent; onClicked: root.confirm() }
+                            Action { visible: root.confirmAction === "transferDirty"; text: "Stage form"; onClicked: { root.stage(); if (!root.editing) { root.confirmAction = ""; root.openTransfer(root.pendingTransfer); } } }
+                            Action { objectName: "confirmActionButton"; text: root.confirmAction === "transferDirty" ? "Discard form" : "Confirm"; foreground: root.confirmAction === "setup" ? Color.accent : Color.urgent; onClicked: root.confirm() }
                         }
                     }
                 }

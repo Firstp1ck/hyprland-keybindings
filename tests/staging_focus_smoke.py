@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory(prefix="keybindings-focus-") as tmp:
     for name in ("Commons", "Ui"):
         (path / name).symlink_to(Path("/usr/share/omarchy/shell") / name)
     (path / "plugin").mkdir()
-    for name in ("Keybindings.qml", "Model.js", "Recorder.js", "backend.py"):
+    for name in ("Keybindings.qml", "MapTransfer.qml", "Model.js", "Recorder.js", "backend.py"):
         shutil.copy2(root / name, path / "plugin" / name)
     (path / "plugin/backend.py").write_text('raise SystemExit("Focus test must never call the backend")\n')
     (path / "shell.qml").write_text('''import QtQuick

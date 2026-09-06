@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "id": "firstpick.keybindings",
   "name": "Keybinding editor",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "author": "Firstpick",
-  "description": "Edit and record Hyprland shortcuts, reset system defaults, and review non-blocking conflicts",
+  "description": "Edit, record, import and export Hyprland keybind maps with staged changes and conflict review",
   "kinds": ["panel"],
   "entryPoints": {"panel": "Keybindings.qml"}
 }

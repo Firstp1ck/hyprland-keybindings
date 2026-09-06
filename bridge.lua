@@ -61,6 +61,19 @@ local function source_location()
   return "runtime", 0
 end
 
+local function portable_source(source, occurrence)
+  local roots = {
+    {kind = "omarchy", path = (os.getenv("OMARCHY_PATH") or "/usr/share/omarchy"):gsub("/+$", "") .. "/"},
+    {kind = "config", path = (os.getenv("XDG_CONFIG_HOME") or home .. "/.config"):gsub("/+$", "") .. "/"},
+  }
+  for _, root in ipairs(roots) do
+    if source:sub(1, #root.path) == root.path then
+      return {kind = root.kind, path = source:sub(#root.path + 1), occurrence = occurrence}
+    end
+  end
+  return {kind = "unknown", path = "", occurrence = occurrence}
+end
+
 local function clean_options(options)
   local result = {}
   for k, v in pairs(options) do
@@ -96,6 +109,7 @@ function M.start()
       id = stem .. "\31" .. counts[stem], keys = keys, action = action,
       options = options, command = commands[action], submap = current_submap,
       source = source, line = line, active = true,
+      portable = portable_source(source, counts[stem]),
     }
     return original.bind(keys, action, options)
   end
@@ -142,7 +156,7 @@ local function apply_and_export()
       base[#base + 1] = {
         id = row.id, keys = row.keys, description = row.options.description or "",
         options = clean_options(row.options), command = row.command,
-        submap = row.submap, source = row.source, line = row.line,
+        submap = row.submap, source = row.source, line = row.line, portable = row.portable,
         system_default = row.source:sub(1, #system_prefix) == system_prefix,
       }
       local patch = data.overrides[row.id]

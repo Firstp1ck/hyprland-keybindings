@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory(prefix="keybindings-qml-") as tmp:
     for name in ("Commons", "Ui"):
         (path / name).symlink_to(Path("/usr/share/omarchy/shell") / name)
     (path / "plugin").mkdir()
-    for name in ("Keybindings.qml", "Model.js", "Recorder.js", "backend.py"):
+    for name in ("Keybindings.qml", "MapTransfer.qml", "Model.js", "Recorder.js", "backend.py"):
         shutil.copy2(ROOT / name, path / "plugin" / name)
     (path / "plugin/backend.py").write_text('''import json, sys
 request = json.load(sys.stdin)

@@ -20,7 +20,7 @@ spec = importlib.util.spec_from_file_location("backend", ROOT / "backend.py")
 backend = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(backend)
 PLUGIN_ID = "firstpick.keybindings"
-RUNTIME_FILES = ("manifest.json", "Keybindings.qml", "Model.js", "Recorder.js", "backend.py", "bridge.lua")
+RUNTIME_FILES = ("manifest.json", "Keybindings.qml", "MapTransfer.qml", "Model.js", "Recorder.js", "backend.py", "keymap.py", "bridge.lua")
 INSTALL_FILES = RUNTIME_FILES + ("install.py", "update.py", "LICENSE")
 START = '''-- BEGIN firstpick.keybindings capture
 local keybindings_editor
