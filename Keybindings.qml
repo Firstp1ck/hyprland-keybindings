@@ -607,7 +607,7 @@ Item {
                         Label { Layout.fillWidth: true; font.bold: true; text: root.confirmAction === "setup" ? (root.busy ? "Setting up keybindings…" : "Set up keybindings?") : root.confirmAction === "systemReset" ? "Reset to system default?" : root.confirmAction === "delete" ? "Delete this binding?" : root.confirmAction === "orphans" ? "Remove stale overrides?" : "Discard unsaved changes?" }
                         Label {
                             Layout.fillWidth: true
-                            text: root.confirmAction === "setup" ? "The editor needs a one-time Hyprland loader. Confirm backs up your configuration, adds loader blocks to ~/.config/hypr/hyprland.lua, creates settings and a launcher entry, and reloads Hyprland. Your shortcuts are checked for changes; failed setup attempts rollback. No system packages or elevated privileges are needed. Close other configuration editors before continuing."
+                            text: root.confirmAction === "setup" ? "One-time setup backs up and updates hyprland.lua, adds a launcher entry, and reloads Hyprland. It checks that your keybindings stay unchanged."
                                 : root.confirmAction === "systemReset" ? "Restore this binding's default shortcut, original action, behavior, and category. Other bindings are untouched. This stays staged until Apply."
                                 : root.confirmAction === "delete" ? "This stages the deletion. Inherited bindings can be restored, and nothing changes until Apply."
                                 : root.confirmAction === "orphans" ? "Only overrides whose original binding is missing will be removed. This is staged until Apply."
