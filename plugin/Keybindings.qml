@@ -1,0 +1,594 @@
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Controls as Controls
+import Quickshell
+import Quickshell.Io
+import Quickshell.Wayland
+import Quickshell.Hyprland
+import qs.Commons
+import qs.Ui as Ui
+import "Model.js" as Model
+import "Recorder.js" as Recorder
+
+Item {
+    id: root
+    property var shell: null
+    property var manifest: null
+    property string omarchyPath: Quickshell.env("OMARCHY_PATH")
+    property bool opened: false
+    property bool busy: false
+    property string error: ""
+    property string notice: ""
+    property var snapshot: null
+    property var draft: ({version: 1, overrides: {}, additions: []})
+    property string selectedCategory: ""
+    property bool onlyConflicts: false
+    property bool editing: false
+    property var editingRow: null
+    property real editingScrollY: 0
+    property string pendingFocusId: ""
+    property var editedOptions: ({})
+    property bool formDirty: false
+    property string confirmAction: ""
+    property string pendingRequest: ""
+    property bool received: false
+    property var recordingState: Recorder.idle()
+    property string recordingNotice: ""
+    readonly property bool recording: recordingState.phase !== "idle"
+    readonly property bool canResetSystemDefault: Model.hasSystemDefault(editingRow)
+    readonly property string formShortcut: shortcut.text
+    onOpenedChanged: if (!opened) abortRecording("")
+    onEditingChanged: if (!editing) abortRecording("")
+    onConfirmActionChanged: if (confirmAction) abortRecording("")
+    readonly property color secondaryText: Qt.rgba(Color.foreground.r, Color.foreground.g, Color.foreground.b, 0.75)
+    readonly property string backendPath: Qt.resolvedUrl("backend.py").toString().replace(/^file:\/\//, "")
+    readonly property var rows: Model.derive(snapshot ? snapshot.rows : [], draft)
+    readonly property var conflictMap: Model.conflicts(rows)
+    readonly property var categoryRows: Model.categories(rows)
+    readonly property int conflictCount: Object.keys(conflictMap).length
+    readonly property int changeCount: snapshot ? Model.changes(snapshot.state, draft) : 0
+    readonly property var shownRows: Model.filtered(rows, search.text, selectedCategory, onlyConflicts, conflictMap)
+    readonly property var flagNames: [
+        {key: "repeating", label: "Repeat"}, {key: "release", label: "On release"},
+        {key: "locked", label: "While locked"}, {key: "long_press", label: "Long press"},
+        {key: "non_consuming", label: "Pass through"}, {key: "ignore_mods", label: "Ignore modifiers"},
+        {key: "mouse", label: "Mouse action"}, {key: "submap_universal", label: "All submaps"}
+    ]
+    readonly property var previewConflicts: {
+        if (!editing || !shortcut.text.trim()) return [];
+        var candidate = {id: editingRow ? editingRow.id : "__preview", keys: shortcut.text,
+            submap: submapField.text, options: editedOptions, description: description.text};
+        return rows.filter(function(row) { return row.id !== candidate.id && Model.overlaps(candidate, row); })
+                   .map(function(row) { return row.description || row.keys; });
+    }
+
+    function open(payloadJson) {
+        opened = true;
+        if (!snapshot && !busy) load();
+        else if (!busy && changeCount === 0 && !editing) load();
+        Qt.callLater(function() { search.forceActiveFocus(); });
+    }
+    function close() {
+        abortRecording("");
+        if (busy) return;
+        if (changeCount || formDirty) { confirmAction = "close"; return; }
+        editing = false;
+        opened = false;
+    }
+    function dismiss() {
+        abortRecording("");
+        if (busy) return;
+        if (changeCount || formDirty) { confirmAction = "close"; return; }
+        if (shell && typeof shell.hide === "function") shell.hide((manifest && manifest.id) || "firstpick.keybindings");
+        else close();
+    }
+    function request(action, data) {
+        if (busy) return;
+        busy = true; error = ""; notice = ""; received = false;
+        pendingRequest = data ? JSON.stringify(data) : "";
+        backend.stdinEnabled = !!data;
+        backend.command = ["python3", decodeURIComponent(backendPath), action];
+        backend.running = true;
+    }
+    function load() { request("list", null); }
+    function consume(raw) {
+        received = true;
+        try {
+            var result = JSON.parse(raw);
+            if (!result.ok) { error = result.error || "The backend rejected the request."; return; }
+            snapshot = result;
+            draft = Model.clone(result.state);
+            notice = result.backup ? "Applied. Backup saved before reload." : "";
+        } catch (err) { error = "Could not read the backend response: " + err; }
+    }
+    function apply() {
+        request("apply", {revision: snapshot.revision, generation: snapshot.generation, state: draft});
+    }
+    function editRow(row) {
+        abortRecording("");
+        recordingNotice = "";
+        editingScrollY = bindingList.contentY;
+        pendingFocusId = "";
+        editingRow = row;
+        shortcut.text = row ? row.keys : "";
+        description.text = row ? row.description : "";
+        categoryField.text = row ? row.category : (selectedCategory || "Custom");
+        submapField.text = row ? (row.submap || "") : "";
+        commandField.text = row ? (row.command || "") : "";
+        actionMode.value = !row || row.custom || (draft.overrides[row.id] || {}).command !== undefined ? "command" : "original";
+        editedOptions = row ? Model.clone(row.options || {}) : {};
+        formDirty = false; error = ""; editing = true;
+        Qt.callLater(function() { shortcut.forceActiveFocus(); shortcut.selectAll(); });
+    }
+    function stage() {
+        if (recording) return;
+        if (!shortcut.text.trim() || !categoryField.text.trim() || !description.text.trim()
+                || (actionMode.value === "command" && !commandField.text.trim())) {
+            error = "Enter a shortcut, description, category, and command if selected."; return;
+        }
+        // Only boolean bind flags belong to an editable patch; native options stay in the bridge.
+        var flags = {};
+        Object.keys(editedOptions).forEach(function(key) {
+            if (key !== "description" && typeof editedOptions[key] === "boolean") flags[key] = editedOptions[key];
+        });
+        var fields = {keys: shortcut.text.trim(), description: description.text.trim(), category: categoryField.text.trim(),
+            submap: submapField.text.trim(), options: flags};
+        if (actionMode.value === "command") fields.command = commandField.text;
+        var next = Model.upsert(draft, editingRow, fields);
+        var stagedId = editingRow ? editingRow.id : next.additions[next.additions.length - 1].id;
+        draft = next;
+        editing = false; formDirty = false; error = "";
+        focusStagedBinding(stagedId, editingScrollY);
+    }
+    function focusStagedBinding(id, scrollY) {
+        var row = rows.find(function(item) { return item.id === id; });
+        if (!row) return;
+        // Follow the edited row without clearing filters that still match it.
+        if (selectedCategory && selectedCategory !== row.category) selectedCategory = row.category;
+        if (onlyConflicts && !conflictMap[id]) onlyConflicts = false;
+        if (Model.filtered([row], search.text, "", false, conflictMap).length === 0) search.text = "";
+        pendingFocusId = id;
+        Qt.callLater(function() {
+            if (editing || confirmAction || pendingFocusId !== id) return;
+            var index = shownRows.findIndex(function(item) { return item.id === id; });
+            if (index < 0) return;
+            // Replacing the JS-array model destroys delegates and resets contentY.
+            bindingList.forceLayout();
+            bindingList.currentIndex = index;
+            bindingList.contentY = Math.max(bindingList.originY, Math.min(scrollY,
+                bindingList.originY + Math.max(0, bindingList.contentHeight - bindingList.height)));
+            bindingList.positionViewAtIndex(index, ListView.Contain);
+            bindingList.forceLayout();
+            if (bindingList.currentItem) bindingList.currentItem.forceActiveFocus();
+            Qt.callLater(ensureFocusedRowVisible);
+            pendingFocusId = "";
+        });
+    }
+    function ensureFocusedRowVisible() {
+        if (editing || confirmAction || !bindingList.currentItem || !bindingList.currentItem.activeFocus) return;
+        bindingList.forceLayout();
+        bindingList.positionViewAtIndex(bindingList.currentIndex, ListView.Contain);
+    }
+    function beginRecording() {
+        if (busy || !opened || !editing || confirmAction) return;
+        error = "";
+        recordingNotice = "";
+        recordingState = Recorder.begin();
+        Qt.callLater(function() { if (recording) recordFocus.forceActiveFocus(); });
+    }
+    function abortRecording(message) {
+        if (!recording) return;
+        recordingState = Recorder.idle();
+        if (message) recordingNotice = message;
+    }
+    function applyRecordingState(next) {
+        if (next.phase !== "finished") { recordingState = next; return; }
+        if (!next.cancelled && next.candidate) {
+            shortcut.text = next.candidate;
+            formDirty = true;
+            recordingNotice = next.physical
+                ? "Recorded a physical keycode. Symbol/keycode conflicts may need a manual check."
+                : "Shortcut recorded. Stage changes, then Apply to save it.";
+        } else recordingNotice = next.error || "Recording cancelled. Shortcut unchanged.";
+        recordingState = Recorder.idle();
+        Qt.callLater(function() { if (editing && opened) shortcut.forceActiveFocus(); });
+    }
+    function cancelRecording() { applyRecordingState(Recorder.cancel(recordingState)); }
+    function requestSystemReset() {
+        if (canResetSystemDefault) confirmAction = "systemReset";
+    }
+    function toggleFlag(key) {
+        var next = Model.clone(editedOptions);
+        next[key] = !next[key]; editedOptions = next; formDirty = true;
+    }
+    function confirm() {
+        var action = confirmAction; confirmAction = "";
+        if (action === "systemReset" && canResetSystemDefault) {
+            draft = Model.resetSystemDefault(draft, editingRow);
+            editing = false; formDirty = false;
+            notice = changeCount ? "System default staged. Apply changes to save it." : "This binding uses its system default.";
+        } else if (action === "delete") {
+            draft = Model.remove(draft, editingRow); editing = false; formDirty = false;
+        } else if (action === "discard" || action === "close") {
+            if (snapshot) draft = Model.clone(snapshot.state);
+            editing = false; formDirty = false;
+            if (action === "close") dismiss(); else load();
+        } else if (action === "cancelEdit") { editing = false; formDirty = false; }
+        else if (action === "orphans") {
+            var next = Model.clone(draft);
+            snapshot.orphans.forEach(function(id) { delete next.overrides[id]; });
+            draft = next;
+        }
+    }
+
+    ShortcutInhibitor {
+        id: shortcutInhibitor
+        window: editorWindow
+        enabled: root.recording && root.opened && root.editing
+        onActiveChanged: {
+            if (!root.recording) return;
+            if (active) {
+                recordFocus.forceActiveFocus();
+                root.recordingState = Recorder.activate(root.recordingState);
+            } else if (root.recordingState.phase !== "arming") {
+                root.abortRecording("Shortcut inhibition was lost. Shortcut unchanged.");
+            }
+        }
+        onCancelled: root.abortRecording("The compositor cancelled recording. Shortcut unchanged.")
+    }
+    Timer {
+        interval: 2000
+        running: root.recordingState.phase === "arming"
+        onTriggered: root.abortRecording("Shortcut inhibition was not granted. Enter the shortcut manually.")
+    }
+    Timer {
+        interval: 15000
+        running: root.recordingState.phase === "listening" || root.recordingState.phase === "releasing"
+        onTriggered: root.abortRecording("Recording timed out. Shortcut unchanged.")
+    }
+
+    Process {
+        id: backend
+        onStarted: {
+            if (root.pendingRequest) { write(root.pendingRequest + "\n"); stdinEnabled = false; }
+        }
+        stdout: StdioCollector { onStreamFinished: root.consume(text) }
+        stderr: StdioCollector { onStreamFinished: if (text.trim()) root.error = text.trim().slice(0, 2000) }
+        onExited: function(exitCode, exitStatus) {
+            root.busy = false;
+            Qt.callLater(function() {
+                if (!root.received && !root.error) root.error = "Backend exited without a response, status " + exitCode + ".";
+            });
+        }
+    }
+
+    component Label: Text {
+        color: Color.foreground
+        font.family: Style.font.family
+        font.pixelSize: Style.font.body
+        textFormat: Text.PlainText
+        wrapMode: Text.WordWrap
+    }
+    component Action: Ui.Button {
+        focusable: true
+        bordered: true
+        enabled: !root.busy
+        opacity: enabled ? 1 : 0.45
+    }
+
+    PanelWindow {
+        id: editorWindow
+        visible: root.opened
+        color: "transparent"
+        screen: {
+            var monitor = Hyprland.focusedMonitor;
+            var matches = Quickshell.screens.filter(function(s) { return monitor && s.name === monitor.name; });
+            return matches.length ? matches[0] : Quickshell.screens[0];
+        }
+        anchors { top: true; bottom: true; left: true; right: true }
+        exclusionMode: ExclusionMode.Ignore
+        WlrLayershell.namespace: "omarchy-keybinding-editor"
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.keyboardFocus: root.opened ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+
+        Rectangle { anchors.fill: parent; color: Color.menu.scrim }
+        MouseArea { anchors.fill: parent; onClicked: root.dismiss() }
+        Rectangle {
+            id: card
+            anchors.centerIn: parent
+            width: Math.min(parent.width - Style.space(32), Style.space(1120))
+            height: Math.min(parent.height - Style.space(40), Style.space(760))
+            color: Color.background
+            border.color: Color.popups.border
+            border.width: Math.max(1, Style.space(2))
+            radius: Style.cornerRadius
+            MouseArea { anchors.fill: parent }
+            Keys.onEscapePressed: {
+                if (root.recording) root.cancelRecording();
+                else if (root.confirmAction) root.confirmAction = "";
+                else if (root.editing) {
+                    if (root.formDirty) root.confirmAction = "cancelEdit";
+                    else root.editing = false;
+                } else root.dismiss();
+            }
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: Style.space(22)
+                spacing: Style.space(14)
+                enabled: !root.editing && !root.confirmAction
+                RowLayout {
+                    Layout.fillWidth: true
+                    ColumnLayout {
+                        Label { text: "Keybindings"; font.pixelSize: Style.space(25); font.bold: true }
+                        Label { text: "OMARCHY  /  HYPRLAND"; color: Color.accent; font.pixelSize: Style.font.caption }
+                    }
+                    Item { Layout.fillWidth: true }
+                    Action { text: "+ New binding"; enabled: !!root.snapshot && !root.busy; onClicked: root.editRow(null) }
+                    Action { text: "Close"; onClicked: root.dismiss() }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Ui.TextField { id: search; objectName: "bindingSearch"; Layout.fillWidth: true; placeholderText: "Search shortcuts, actions, or categories…" }
+                    Action { text: root.conflictCount + " shared"; selected: root.onlyConflicts; foreground: root.conflictCount ? Color.urgent : Color.foreground; onClicked: root.onlyConflicts = !root.onlyConflicts }
+                }
+                Label {
+                    Layout.fillWidth: true
+                    text: "Shared shortcuts are allowed. Warnings never block Apply. Keycode/symbol aliases and device layouts may need a manual check."
+                    color: root.secondaryText
+                    font.pixelSize: Style.font.bodySmall
+                }
+                Label {
+                    Layout.fillWidth: true
+                    visible: !!root.snapshot && root.snapshot.warnings.length > 0
+                    text: root.snapshot ? root.snapshot.warnings.join("\n") : ""
+                    color: Color.urgent
+                }
+                Action {
+                    visible: !!root.snapshot && root.snapshot.orphans.length > 0
+                    text: "Remove stale overrides…"
+                    onClicked: root.confirmAction = "orphans"
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    spacing: Style.space(16)
+                    Controls.ScrollView {
+                        Layout.preferredWidth: Math.min(Style.space(205), card.width * 0.26)
+                        Layout.fillHeight: true
+                        clip: true
+                        contentWidth: availableWidth
+                        Column {
+                            width: parent.width
+                            spacing: Style.space(5)
+                            Action { width: parent.width; text: "All  ·  " + root.rows.length; selected: !root.selectedCategory; leftAlign: true; onClicked: root.selectedCategory = "" }
+                            Repeater {
+                                model: root.categoryRows
+                                delegate: Action {
+                                    required property var modelData
+                                    width: parent.width
+                                    text: modelData.name + "  ·  " + modelData.count
+                                    selected: root.selectedCategory === modelData.name
+                                    leftAlign: true
+                                    onClicked: root.selectedCategory = modelData.name
+                                }
+                            }
+                        }
+                    }
+                    ListView {
+                        id: bindingList
+                        objectName: "bindingList"
+                        currentIndex: -1
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        clip: true
+                        spacing: Style.space(6)
+                        model: root.shownRows
+                        Controls.ScrollBar.vertical: Controls.ScrollBar {}
+                        section.property: "category"
+                        section.delegate: Label {
+                            required property string section
+                            width: bindingList.width
+                            height: Style.space(30)
+                            text: section
+                            color: Color.accent
+                            font.bold: true
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                        delegate: Rectangle {
+                            id: bindingRow
+                            required property var modelData
+                            width: bindingList.width - Style.space(12)
+                            height: rowContent.implicitHeight + Style.space(22)
+                            color: ListView.isCurrentItem ? Style.selectedFillFor(Color.foreground, Color.accent)
+                                : rowMouse.containsMouse || activeFocus ? Style.hoverFillFor(Color.foreground, Color.accent) : Style.normalFillFor(Color.foreground, Color.accent)
+                            border.color: root.conflictMap[modelData.id] ? Color.urgent : (ListView.isCurrentItem || activeFocus ? Color.accent : "transparent")
+                            border.width: 1
+                            radius: Style.cornerRadius
+                            activeFocusOnTab: true
+                            // Wrapped conflict text can change height after the model's first layout.
+                            onHeightChanged: if (activeFocus) Qt.callLater(root.ensureFocusedRowVisible)
+                            opacity: modelData.disabled ? 0.55 : 1
+                            Keys.onReturnPressed: root.editRow(modelData)
+                            Keys.onSpacePressed: root.editRow(modelData)
+                            ColumnLayout {
+                                id: rowContent
+                                anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+                                anchors.margins: Style.space(11)
+                                spacing: Style.space(4)
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Label { Layout.fillWidth: true; text: bindingRow.modelData.description || "Unnamed action"; font.bold: true; font.strikeout: !!bindingRow.modelData.disabled }
+                                    Label { text: bindingRow.modelData.disabled ? "DISABLED" : bindingRow.modelData.modified ? "CUSTOMIZED" : ""; font.pixelSize: Style.font.caption; color: root.secondaryText }
+                                }
+                                Label { Layout.fillWidth: true; text: bindingRow.modelData.keys + (bindingRow.modelData.submap ? "  [" + bindingRow.modelData.submap + "]" : ""); color: Color.accent }
+                                Label {
+                                    Layout.fillWidth: true
+                                    visible: !!root.conflictMap[bindingRow.modelData.id]
+                                    text: "Shared shortcut · " + (root.conflictMap[bindingRow.modelData.id] || []).join(", ")
+                                    color: Color.urgent
+                                    font.pixelSize: Style.font.bodySmall
+                                }
+                            }
+                            MouseArea { id: rowMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.editRow(bindingRow.modelData) }
+                        }
+                        Label { anchors.centerIn: parent; visible: bindingList.count === 0; text: root.busy ? "Loading bindings…" : "No matching bindings" }
+                    }
+                }
+                Label { Layout.fillWidth: true; visible: !!root.error; text: root.error; color: Color.urgent }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Label { Layout.fillWidth: true; text: root.busy ? "Working…" : root.changeCount ? root.changeCount + " staged change(s) · not applied" : root.notice || "Changes stay here until you apply them."; color: root.changeCount ? Color.accent : root.secondaryText }
+                    Action { text: root.changeCount ? "Discard / reload…" : "Reload"; onClicked: root.changeCount ? root.confirmAction = "discard" : root.load() }
+                    Action { text: "Apply changes"; selected: true; enabled: !!root.snapshot && root.changeCount > 0 && !root.busy; onClicked: root.apply() }
+                }
+            }
+
+            Rectangle {
+                anchors.fill: parent
+                visible: root.editing
+                color: Color.background
+                border.color: Color.popups.border
+                border.width: 2
+                MouseArea { anchors.fill: parent }
+                ColumnLayout {
+                    anchors.fill: parent; anchors.margins: Style.space(24); spacing: Style.space(12)
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Label { Layout.fillWidth: true; text: root.editingRow ? "Edit binding" : "New binding"; font.pixelSize: Style.space(24); font.bold: true }
+                        Action { text: "Cancel"; onClicked: root.formDirty ? root.confirmAction = "cancelEdit" : root.editing = false }
+                    }
+                    Controls.ScrollView {
+                        Layout.fillWidth: true; Layout.fillHeight: true; clip: true
+                        contentWidth: availableWidth
+                        ColumnLayout {
+                            width: parent.width
+                            spacing: Style.space(12)
+                            Label { text: "Shortcut" }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Ui.TextField { id: shortcut; Layout.fillWidth: true; placeholderText: "SUPER + SHIFT + K"; onTextEdited: root.formDirty = true }
+                                Action { text: "Record shortcut"; onClicked: root.beginRecording() }
+                            }
+                            Label { Layout.fillWidth: true; text: "Record a combination, or type XKB names such as Return, space, XF86AudioMute, or code:10. Compositor-reserved or inhibition-bypass shortcuts may still run while recording."; color: root.secondaryText; font.pixelSize: Style.font.bodySmall }
+                            Label { Layout.fillWidth: true; visible: !!root.recordingNotice; text: root.recordingNotice; color: Color.accent }
+                            Label { Layout.fillWidth: true; text: root.canResetSystemDefault ? "System default: " + root.editingRow.original.keys + " · " + root.editingRow.original.description : "No system default: this is a user-defined binding, or its default was not captured."; color: root.secondaryText; font.pixelSize: Style.font.bodySmall }
+                            Label { text: "Description" }
+                            Ui.TextField { id: description; objectName: "bindingDescription"; Layout.fillWidth: true; placeholderText: "Open terminal"; onTextEdited: root.formDirty = true }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    Label { text: "Category" }
+                                    Ui.TextField { id: categoryField; objectName: "bindingCategory"; Layout.fillWidth: true; placeholderText: "Applications"; onTextEdited: root.formDirty = true }
+                                }
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    Label { text: "Submap · empty means global" }
+                                    Ui.TextField { id: submapField; Layout.fillWidth: true; enabled: !root.editingRow || root.editingRow.custom; onTextEdited: root.formDirty = true }
+                                }
+                            }
+                            Ui.Dropdown {
+                                id: actionMode
+                                Layout.fillWidth: true
+                                label: "Action"
+                                options: root.editingRow && !root.editingRow.custom ? [{value: "original", label: "Keep original action / Lua callback"}, {value: "command", label: "Run shell command instead"}] : [{value: "command", label: "Run shell command"}]
+                                onChanged: function(value) { actionMode.value = value; root.formDirty = true; }
+                            }
+                            Ui.TextField { id: commandField; objectName: "bindingCommand"; Layout.fillWidth: true; visible: actionMode.value === "command"; placeholderText: "uwsm-app -- alacritty"; onTextEdited: root.formDirty = true }
+                            Label { Layout.fillWidth: true; visible: actionMode.value === "original"; text: root.editingRow && root.editingRow.command ? "Original command: " + root.editingRow.command : "The original Lua action stays intact. It is not copied or executed by the editor."; color: root.secondaryText }
+                            Label { Layout.fillWidth: true; visible: actionMode.value === "command"; text: "This command runs when the shortcut is pressed, never as a preview. Only enter commands you trust."; color: root.secondaryText }
+                            Label { text: "Behavior" }
+                            Flow {
+                                Layout.fillWidth: true
+                                spacing: Style.space(6)
+                                Repeater {
+                                    model: root.flagNames
+                                    delegate: Action {
+                                        required property var modelData
+                                        text: modelData.label
+                                        selected: !!root.editedOptions[modelData.key]
+                                        onClicked: root.toggleFlag(modelData.key)
+                                    }
+                                }
+                            }
+                            Label { Layout.fillWidth: true; visible: root.previewConflicts.length > 0; text: "Shared shortcut with " + root.previewConflicts.join(", ") + ". You can still stage and apply it."; color: Color.urgent }
+                            Label { Layout.fillWidth: true; visible: !!root.editingRow; text: root.editingRow ? "Source: " + root.editingRow.source + (root.editingRow.line ? ":" + root.editingRow.line : "") : ""; color: root.secondaryText; font.pixelSize: Style.font.bodySmall }
+                            Label { Layout.fillWidth: true; visible: !!root.error; text: root.error; color: Color.urgent }
+                        }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Action { text: "Delete…"; visible: !!root.editingRow && !root.editingRow.disabled; foreground: Color.urgent; onClicked: root.confirmAction = "delete" }
+                        Action { text: "Reset to system default…"; visible: root.canResetSystemDefault; enabled: !root.busy && !!root.editingRow && (root.editingRow.modified || root.formDirty); onClicked: root.requestSystemReset() }
+                        Action { text: "Revert to user config"; visible: !!root.editingRow && !root.editingRow.custom && !root.canResetSystemDefault && root.editingRow.modified; onClicked: { root.draft = Model.restore(root.draft, root.editingRow); root.editing = false; root.formDirty = false; } }
+                        Item { Layout.fillWidth: true }
+                        Action { text: "Stage changes"; selected: true; onClicked: root.stage() }
+                    }
+                }
+            }
+            Rectangle {
+                anchors.fill: parent; visible: !!root.confirmAction; color: Color.menu.scrim
+                MouseArea { anchors.fill: parent }
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: Math.min(parent.width - Style.space(40), Style.space(520))
+                    height: confirmation.implicitHeight + Style.space(40)
+                    color: Color.background; border.color: Color.accent; border.width: 2
+                    ColumnLayout {
+                        id: confirmation
+                        anchors.left: parent.left; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                        anchors.margins: Style.space(20); spacing: Style.space(18)
+                        Label { Layout.fillWidth: true; font.bold: true; text: root.confirmAction === "systemReset" ? "Reset to system default?" : root.confirmAction === "delete" ? "Delete this binding?" : root.confirmAction === "orphans" ? "Remove stale overrides?" : "Discard unsaved changes?" }
+                        Label {
+                            Layout.fillWidth: true
+                            text: root.confirmAction === "systemReset" ? "Restore this binding's default shortcut, original action, behavior, and category. Other bindings are untouched. This stays staged until Apply."
+                                : root.confirmAction === "delete" ? "This stages the deletion. Inherited bindings can be restored, and nothing changes until Apply."
+                                : root.confirmAction === "orphans" ? "Only overrides whose original binding is missing will be removed. This is staged until Apply."
+                                : "Your unsaved edits will be discarded. Applied bindings are not changed."
+                        }
+                        RowLayout {
+                            Item { Layout.fillWidth: true }
+                            Action { text: "Keep editing"; onClicked: root.confirmAction = "" }
+                            Action { text: "Confirm"; foreground: Color.urgent; onClicked: root.confirm() }
+                        }
+                    }
+                }
+            }
+            FocusScope {
+                id: recordFocus
+                anchors.fill: parent
+                visible: root.recording
+                z: 100
+                onActiveFocusChanged: if (!activeFocus && root.recording && root.recordingState.phase !== "arming") root.abortRecording("Recording lost keyboard focus. Shortcut unchanged.")
+                Keys.priority: Keys.BeforeItem
+                Keys.onShortcutOverride: function(event) { event.accepted = true; }
+                Keys.onPressed: function(event) {
+                    event.accepted = true;
+                    if (shortcutInhibitor.active) root.applyRecordingState(Recorder.press(root.recordingState, event));
+                }
+                Keys.onReleased: function(event) {
+                    event.accepted = true;
+                    if (shortcutInhibitor.active) root.applyRecordingState(Recorder.release(root.recordingState, event));
+                }
+                Rectangle { anchors.fill: parent; color: Color.menu.scrim }
+                MouseArea { anchors.fill: parent }
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: Math.min(parent.width - Style.space(40), Style.space(620))
+                    height: recordContent.implicitHeight + Style.space(44)
+                    color: Color.background; border.color: Color.accent; border.width: 2
+                    ColumnLayout {
+                        id: recordContent
+                        anchors.left: parent.left; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                        anchors.margins: Style.space(22); spacing: Style.space(16)
+                        Label { Layout.fillWidth: true; font.pixelSize: Style.space(22); font.bold: true; text: root.recordingState.phase === "arming" ? "Preparing recorder…" : root.recordingState.phase === "releasing" ? "Release all keys" : "Press your shortcut" }
+                        Label { Layout.fillWidth: true; color: Color.accent; font.pixelSize: Style.space(20); text: root.recordingState.candidate || root.recordingState.hint || "Modifiers + key" }
+                        Label { Layout.fillWidth: true; text: root.recordingState.phase === "arming" ? "Waiting for the compositor to inhibit ordinary shortcuts. Do not press the shortcut yet." : "Press and release one combination. Bare Escape cancels; modified Escape can be recorded. Reserved/bypass shortcuts may still run. Nothing is saved automatically."; color: root.secondaryText }
+                        Label { Layout.fillWidth: true; visible: root.recordingState.cancelled; text: root.recordingState.error || "Cancelling after all keys are released."; color: Color.urgent }
+                        Action { text: "Cancel recording"; onClicked: root.cancelRecording() }
+                    }
+                }
+            }
+        }
+    }
+}

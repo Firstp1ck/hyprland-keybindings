@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""Deploy this project's plugin with backups; never modify saved binding choices."""
+import fcntl
+import json
+import os
+from pathlib import Path
+import shutil
+import time
+import uuid
+import install as installer
+
+b = installer.backend
+
+def editor_visible():
+    layers = json.loads(b.run(["hyprctl", "-j", "layers"]))
+    return any(row.get("namespace") == "omarchy-keybinding-editor"
+               for monitor in layers.values() for rows in monitor["levels"].values() for row in rows)
+
+
+def main():
+    os.umask(0o077)
+    config, state, _ = installer.paths()
+    destination = config / "omarchy/plugins" / installer.PLUGIN_ID
+    if not destination.is_dir() or destination.is_symlink():
+        raise b.EditorError("Expected an installed, non-symlink user plugin directory.")
+    b.run(["omarchy", "plugin", "validate", str(installer.ROOT / "plugin")])
+    b.run(["luac", "-p", str(installer.ROOT / "plugin/bridge.lua")])
+    b.run(["omarchy-shell", "shell", "hide", installer.PLUGIN_ID])
+    time.sleep(0.2)
+    if editor_visible():
+        raise b.EditorError("Close the editor after saving or discarding its drafts, then retry the update.")
+    store = b.Store()
+    fd = os.open(store.config / ".lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w") as lock:
+        try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc: raise b.EditorError("An Apply operation is running. Retry after it finishes.") from exc
+        if b.run(["hyprctl", "configerrors"]): raise b.EditorError("Fix existing configuration errors first.")
+        original_state = b.read_bounded(store.path)
+        before = installer.live_binds()
+        stamp = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:8]
+        backup = state / "omarchy-keybindings/update-backups" / stamp
+        backup.mkdir(parents=True, mode=0o700)
+        shutil.copytree(destination, backup / "plugin", ignore=shutil.ignore_patterns("__pycache__"))
+        b.atomic_write(backup / "overrides.lua", original_state)
+        b.atomic_write(backup / "bindings-before.json", json.dumps(before).encode())
+        deployed = {}
+        try:
+            for source in sorted((installer.ROOT / "plugin").iterdir(), key=lambda p: (p.name in {"Keybindings.qml", "manifest.json"}, p.name)):
+                if not source.is_file(): continue
+                target = destination / source.name
+                old = b.read_bounded(target) if target.exists() else None
+                new = source.read_bytes()
+                if old == new: continue
+                b.atomic_write(target, new)
+                deployed[source.name] = (old, new)
+            installer.reload_clean()
+            after = installer.live_binds()
+            if installer.signature(before) != installer.signature(after):
+                raise b.EditorError("Update changed the current shortcut set.")
+            if b.read_bounded(store.path) != original_state:
+                raise b.EditorError("Saved state changed externally during update; it will not be overwritten.")
+            snapshot = store.snapshot()
+            b.run(["omarchy", "restart", "shell"], timeout=30)
+            result = {"ok": True, "backup": str(backup), "bindings": len(after),
+                      "system_defaults": sum(row.get("system_default") is True for row in snapshot["rows"]),
+                      "shortcuts_unchanged": True, "saved_state_unchanged": True}
+            b.atomic_write(backup / "result.json", json.dumps(result, indent=2).encode())
+            print(json.dumps(result, indent=2))
+        except Exception as exc:
+            skipped = []
+            for name, (old, new) in deployed.items():
+                target = destination / name
+                if b.read_bounded(target, missing=True) != new:
+                    skipped.append(name); continue
+                if old is None: target.unlink()
+                else: b.atomic_write(target, old)
+            try:
+                installer.reload_clean()
+                b.run(["omarchy", "restart", "shell"], timeout=30)
+                recovery = "Previous plugin restored and reloaded."
+            except Exception as rollback:
+                recovery = "Rollback reload failed: " + str(rollback)
+            if skipped: recovery += " Concurrent edits were preserved in: " + ", ".join(skipped)
+            raise b.EditorError(f"Update failed: {exc}. {recovery} Backup: {backup}") from exc
+
+if __name__ == "__main__":
+    try: main()
+    except (b.EditorError, OSError, ValueError) as exc:
+        raise SystemExit(str(exc))

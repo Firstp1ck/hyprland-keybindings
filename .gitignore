@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+
+# Local development records, not release content.
+/handoffs/
+/plans/
+/reports/
+/dist/
+
+# Local secrets and editor files.
+.env
+.env.*
+*.pem
+*.key
+*.swp
+*.swo
