@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import ctypes
 import fcntl
 import hashlib
 import json
@@ -42,6 +43,76 @@ class EditorError(Exception):
 
 class TransferCancelled(EditorError):
     pass
+
+
+def keyboard_names(devices):
+    """Resolve physical XKB codes using each keyboard's configured active layout."""
+    lib = ctypes.CDLL("libxkbcommon.so.0")
+
+    class Names(ctypes.Structure):
+        _fields_ = [(field, ctypes.c_char_p) for field in ("rules", "model", "layout", "variant", "options")]
+
+    pointer, uint = ctypes.c_void_p, ctypes.c_uint32
+    signatures = {
+        "xkb_context_new": ([ctypes.c_int], pointer),
+        "xkb_context_unref": ([pointer], None),
+        "xkb_keymap_new_from_names": ([pointer, ctypes.POINTER(Names), ctypes.c_int], pointer),
+        "xkb_keymap_unref": ([pointer], None),
+        "xkb_keymap_key_get_syms_by_level": ([pointer, uint, uint, uint, ctypes.POINTER(ctypes.POINTER(uint))], ctypes.c_int),
+        "xkb_keysym_get_name": ([uint, ctypes.c_void_p, ctypes.c_size_t], ctypes.c_int),
+        "xkb_keysym_to_utf32": ([uint], uint),
+    }
+    for name, (arguments, result) in signatures.items():
+        fn = getattr(lib, name)
+        fn.argtypes, fn.restype = arguments, result
+    context = lib.xkb_context_new(0)
+    if not context: return {}
+    result = {"default": {}, "devices": {}, "symbols": {}}
+    cache = {}
+    try:
+        keyboards = devices.get("keyboards", [])
+        for device in keyboards:
+            if not device.get("layout"): continue
+            fields = tuple(str(device.get(field) or "") for field, _ in Names._fields_)
+            layout = max(0, int(device.get("active_layout_index", 0)))
+            identity = (fields, layout)
+            if identity not in cache:
+                # Empty strings avoid inheriting unrelated XKB_DEFAULT_* environment values.
+                names = Names(*(field.encode() for field in fields))
+                keymap_ptr = lib.xkb_keymap_new_from_names(context, ctypes.byref(names), 0)
+                mapping = {}
+                if keymap_ptr:
+                    try:
+                        for code in range(8, 256):
+                            syms = ctypes.POINTER(uint)()
+                            if lib.xkb_keymap_key_get_syms_by_level(keymap_ptr, code, layout, 0, ctypes.byref(syms)) != 1:
+                                continue
+                            buffer = ctypes.create_string_buffer(128)
+                            if lib.xkb_keysym_get_name(syms[0], buffer, len(buffer)) <= 0: continue
+                            symbol = buffer.value.decode("ascii")
+                            point = lib.xkb_keysym_to_utf32(syms[0])
+                            char = chr(point) if 32 < point <= 0x10ffff else ""
+                            name = char if char and char.isprintable() and not symbol.startswith("KP_") else symbol
+                            mapping["code:" + str(code)] = name
+                            if char and char.isprintable(): result["symbols"][symbol] = char
+                    finally:
+                        lib.xkb_keymap_unref(keymap_ptr)
+                cache[identity] = mapping
+            result["devices"][device.get("name", "")] = cache[identity]
+            if device.get("main"): result["default"] = cache[identity]
+        if not result["default"] and keyboards:
+            result["default"] = result["devices"].get(keyboards[0].get("name", ""), {})
+        return result
+    finally:
+        lib.xkb_context_unref(context)
+
+
+def live_keyboard_names():
+    try:
+        return keyboard_names(json.loads(run(["hyprctl", "-j", "devices"], timeout=2)))
+    except (EditorError, OSError, AttributeError, ValueError, KeyError, TypeError):
+        # Optional display metadata must never block editing or Apply.
+        return {}
 
 
 def text(value, label, limit=4096, empty=True):
@@ -503,6 +574,7 @@ def main():
             if args.action == "apply": result = store.apply(request)
             elif args.action == "list-maps": result = store.list_maps(request)
             else: result = store.transfer(args.action, request)
+        if args.action in ("list", "apply"): result["keyNames"] = live_keyboard_names()
         print(json.dumps(result, ensure_ascii=True))
         return 0
     except (EditorError, OSError, ValueError, KeyError, TypeError, RecursionError) as exc:

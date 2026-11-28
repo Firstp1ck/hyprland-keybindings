@@ -13,7 +13,7 @@ with tempfile.TemporaryDirectory(prefix="keymap-qml-") as tmp:
     root = Path(tmp)
     home = root / "home"; home.mkdir()
     for name in ("Commons", "Ui"):
-        (root / name).symlink_to(Path("/usr/share/omarchy/shell") / name)
+        (root / name).symlink_to((Path("/usr/share/omarchy/shell") if Path("/usr/share/omarchy/shell").is_dir() else ROOT) / name)
     plugin = root / "plugin"; plugin.mkdir()
     for name in ("Keybindings.qml", "MapTransfer.qml", "Model.js", "Recorder.js", "backend.py", "keymap.py", "manifest.json"):
         shutil.copy2(ROOT / name, plugin / name)
@@ -28,7 +28,15 @@ with tempfile.TemporaryDirectory(prefix="keymap-qml-") as tmp:
     # Any accidental live dispatch fails the test and leaves an observable marker.
     for name in ("hyprctl", "luac"):
         command = root / "bin" / name
-        command.write_text('#!/bin/sh\ncase "$*" in\n  "-j getoption decoration:rounding"|"-j getoption general:gaps_out") printf \'{"int":0}\\n\'; exit 0;;\nesac\nprintf "%s\\n" "$0 $*" >> "$FORBIDDEN_CALL"\nexit 99\n'); command.chmod(0o700)
+        script = '#!/bin/sh\n'
+        if name == "hyprctl":
+            script += '''case "$*" in
+  "-j getoption decoration:rounding"|"-j getoption general:gaps_out") printf '{"int":0}\\n'; exit 0;;
+  "-j devices") printf '{"keyboards":[]}\\n'; exit 0;;
+esac
+'''
+        script += 'printf "%s\\n" "$0 $*" >> "$FORBIDDEN_CALL"\nexit 99\n'
+        command.write_text(script); command.chmod(0o700)
     bad = root / "bad.keymap.json"; bad.write_text('{"version":1,"version":2}')
     empty = root / "empty.keymap.json"
     empty.write_text(json.dumps({"format": "omarchy-keybindings-map", "version": 1, "name": "Empty", "producer": {"app": "firstpick.keybindings", "version": "1"}, "overrides": [], "additions": []}))

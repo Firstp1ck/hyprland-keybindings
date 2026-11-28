@@ -15,7 +15,7 @@ root = Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory(prefix="keybindings-recorder-") as tmp:
     path = Path(tmp)
     for name in ("Commons", "Ui"):
-        (path / name).symlink_to(Path("/usr/share/omarchy/shell") / name)
+        (path / name).symlink_to((Path("/usr/share/omarchy/shell") if Path("/usr/share/omarchy/shell").is_dir() else ROOT) / name)
     (path / "plugin").mkdir()
     for name in ("Keybindings.qml", "MapTransfer.qml", "Model.js", "Recorder.js", "backend.py"):
         shutil.copy2(root / name, path / "plugin" / name)

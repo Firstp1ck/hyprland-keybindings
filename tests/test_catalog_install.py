@@ -88,6 +88,7 @@ class CatalogInstallationTests(unittest.TestCase):
     def clone_fixture(self, git=True):
         self.destination.mkdir(parents=True)
         for name, raw in i.payload(ROOT).items():
+            (self.destination / name).parent.mkdir(parents=True, exist_ok=True)
             (self.destination / name).write_bytes(raw)
         if git:
             (self.destination / ".git").mkdir()
@@ -326,7 +327,7 @@ class CatalogInstallationTests(unittest.TestCase):
 
     def test_archive_install_copies_only_distribution_files(self):
         i.install()
-        self.assertEqual({p.name for p in self.destination.iterdir()}, set(i.INSTALL_FILES))
+        self.assertEqual({str(p.relative_to(self.destination)) for p in self.destination.rglob("*") if p.is_file()}, set(i.INSTALL_FILES))
         self.assertFalse((self.destination / ".git").exists())
         self.assertTrue((self.destination / "LICENSE").is_file())
         self.assertEqual(self.main.read_text(), i.add_hooks(CONFIG))
@@ -376,6 +377,7 @@ class CatalogInstallationTests(unittest.TestCase):
     def prepare_legacy_update(self):
         self.destination.mkdir(parents=True)
         for name in i.RUNTIME_FILES:
+            (self.destination / name).parent.mkdir(parents=True, exist_ok=True)
             (self.destination / name).write_bytes((ROOT / name).read_bytes())
         (self.destination / "Model.js").write_text("// old implementation fixture\n")
         self.main.write_text(i.add_hooks(CONFIG))
@@ -396,11 +398,11 @@ class CatalogInstallationTests(unittest.TestCase):
 
     def test_legacy_update_failure_restores_previous_payload(self):
         saved = self.prepare_legacy_update()
-        before = {p.name: p.read_bytes() for p in self.destination.iterdir()}
+        before = {str(p.relative_to(self.destination)): p.read_bytes() for p in self.destination.rglob("*") if p.is_file()}
         self.reload_failures = 1
         with self.assertRaisesRegex(i.backend.EditorError, "Previous plugin restored"):
             u.main()
-        self.assertEqual({p.name: p.read_bytes() for p in self.destination.iterdir()}, before)
+        self.assertEqual({str(p.relative_to(self.destination)): p.read_bytes() for p in self.destination.rglob("*") if p.is_file()}, before)
         self.assertEqual((self.managed / "overrides.lua").read_bytes(), saved)
 
     def test_payload_has_one_root_manifest_and_unchanged_bridge_path(self):

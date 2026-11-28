@@ -113,6 +113,7 @@ else: raise SystemExit("Unexpected fixture command: " + name)
         return run(["git", "rev-parse", "HEAD"])
 
     for name, raw in installer.payload(ROOT).items():
+        (source / name).parent.mkdir(parents=True, exist_ok=True)
         (source / name).write_bytes(raw)
     for name in ("README.md", "preview.png", ".gitignore"):
         shutil.copy2(ROOT / name, source / name)

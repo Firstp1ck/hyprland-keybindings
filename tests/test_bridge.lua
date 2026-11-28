@@ -156,6 +156,29 @@ test("known exec commands and JSON escaping", function()
   assert(raw:find('"command":', 1, true)); assert(raw:find('\\u0009', 1, true)); assert_eq(#calls, 0)
 end)
 
+test("native action metadata preserves callbacks arguments and factory restoration", function()
+  local args = {}
+  local focus = function(...) args[#args + 1] = table.pack(...); return function() return "focus" end end
+  local close = function(...) args[#args + 1] = table.pack(...); return function() return "close" end end
+  hl.dsp.focus, hl.dsp.window = focus, {close = close}
+  local bridge = fresh()
+  local params = {workspace = 3, ignored = function() end}
+  local action = hl.dsp.focus(params)
+  hl.bind("F3", action)
+  hl.bind("SUPER + X", hl.dsp.window.close())
+  params.workspace = 99
+  bridge.finish()
+  assert_eq(args[1].n, 1); assert_eq(args[1][1], params); assert_eq(args[2].n, 0)
+  assert_eq(live[1].action, action); assert_eq(live[1].action(), "focus")
+  assert_eq(live[1].options.description, nil)
+  assert_eq(hl.dsp.focus, focus); assert_eq(hl.dsp.window.close, close)
+  local raw = read_catalog()
+  assert(raw:find('"dispatcher":{"name":"focus","params":{"workspace":3}}', 1, true))
+  assert(raw:find('"dispatcher":{"name":"window.close"}', 1, true))
+  assert(not raw:find('"ignored"', 1, true)); assert_eq(#calls, 0)
+  hl.dsp.focus, hl.dsp.window = nil, nil
+end)
+
 local function system_fixture()
   local path = os.getenv("OMARCHY_PATH") .. "/default/hypr/fixture.lua"
   local file = assert(io.open(path, "w"))

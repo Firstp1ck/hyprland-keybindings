@@ -1,5 +1,20 @@
 # Development and verification
 
+## Standalone host in 0.4.0
+
+`shell.qml` hosts the same `Keybindings.qml` as the Omarchy plugin and selects `hostMode: "standalone"`. This property selects the installer mode and header only. The shared panel still owns draft/recording/transfer behavior. Omarchy resolves `qs.Commons` and `qs.Ui` from its shell root. The standalone root supplies those modules locally, using only Qt Quick Controls. Imports are explicitly qualified to avoid ambiguity with Qt's own types.
+
+`install.py` and `update.py` accept `--mode omarchy|standalone|auto`. Auto selects the canonical standalone installation when invoked there, otherwise Omarchy when its command is present. Use explicit mode in scripts. Python entry points retain Omarchy defaults for existing callers. The standalone destination is `quickshell/keybindings-editor` below the config root. Omarchy paths and exact legacy hook blocks are unchanged. Standalone capture starts before user modules. Both modes retain the existing shared managed-state/catalog paths and formats, so simultaneous loaders are refused.
+
+`launch.py` selects its own absolute `shell.qml` path for every IPC or launch operation. It toggles an existing instance or starts one with duplicate suppression. The shell exits after a confirmed clean close. The updater requests close and refuses a pending draft or busy operation before changing files. It does not restart a user's other Quickshell configurations. The distribution payload includes nested module files explicitly; tests, Git metadata, reports and user settings are excluded.
+
+Source and installed payload checks reject symlinks within nested module paths. The launcher removes inherited Quickshell selection variables from its child environment, so another bar's configuration cannot override its explicit path. An updater close request leaves active recording, transfers, open transfer choices and drafts untouched. `tests/standalone_close_qml.py` exercises that request through the actual shell function with its window kept hidden.
+
+Run `python3 tests/run.py --qml` through the host build launcher where required. Core Python/Node/Lua checks always run. Omarchy manifest and catalog CLI checks run only when their actual tools are installed, with explicit skip messages otherwise. Hidden QML fixtures use the installed Omarchy modules when available and the local standalone modules otherwise. They never modify real bindings. `tests/standalone_qml_smoke.py` checks the standalone installer-mode contract, list/edit/export screens and dirty-close confirmation. Its optional `--render-dir` requires an explicitly isolated compositor and `KEYBINDINGS_PRIVATE_COMPOSITOR=1`; it also checks the real standalone entry point and launcher IPC there. It must never be used to foreground a window on the user's desktop.
+
+The sections below retain earlier release evidence. Their test counts and Omarchy-only assumptions describe those releases.
+
+
 ## Scope
 
 Native Omarchy shell panel, plugin ID `firstpick.keybindings`. The implementation targets the installed Omarchy 4 / Hyprland 0.56.2 Lua APIs. It has no downloaded dependencies, daemon, network service, or command-preview execution.

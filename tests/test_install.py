@@ -39,4 +39,20 @@ class InstallTests(unittest.TestCase):
         self.assertNotEqual(i.signature(left + left), i.signature(right))
         self.assertNotEqual(i.signature([{'dispatcher': 'exec', 'arg': 'one'}]), i.signature([{'dispatcher': 'exec', 'arg': 'two'}]))
 
+    def test_hyprland_057_callback_identities_are_volatile(self):
+        before = [{'dispatcher': 'function: 0x5631123b03f0', 'arg': '7', 'key': 'K', 'release': True},
+                  {'dispatcher': 'HL.Dispatcher(exec_cmd)', 'arg': '9', 'key': 'XF86AudioRaiseVolume'}]
+        after = [{'dispatcher': 'function: 0x5631136a0c10', 'arg': '8', 'key': 'K', 'release': True},
+                 {'dispatcher': 'HL.Dispatcher(exec_cmd)', 'arg': '8', 'key': 'XF86AudioRaiseVolume'}]
+        self.assertEqual(i.signature(before), i.signature(after))
+        after[0]['release'] = False
+        self.assertNotEqual(i.signature(before), i.signature(after))
+        after[0]['release'] = True
+        after[1]['dispatcher'] = 'HL.Dispatcher(window.close)'
+        self.assertNotEqual(i.signature(before), i.signature(after))
+
+    def test_numeric_native_exec_arguments_remain_significant(self):
+        self.assertNotEqual(i.signature([{'dispatcher': 'exec', 'arg': '9'}]),
+                            i.signature([{'dispatcher': 'exec', 'arg': '8'}]))
+
 if __name__ == '__main__': unittest.main()

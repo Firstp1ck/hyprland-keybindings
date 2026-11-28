@@ -2,6 +2,7 @@
 """Run non-mutating unit checks; --qml additionally needs a live Wayland session."""
 import argparse
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
@@ -24,9 +25,19 @@ with tempfile.TemporaryDirectory(prefix="keybindings-lua-") as temp:
     (path / "state/omarchy-keybindings").mkdir(parents=True)
     (path / "omarchy/default/hypr").mkdir(parents=True)
     run(["lua", "tests/test_bridge.lua", str(root)], env={**os.environ, "XDG_CONFIG_HOME": str(path / "config"), "XDG_STATE_HOME": str(path / "state"), "OMARCHY_PATH": str(path / "omarchy")})
-run(["omarchy", "plugin", "validate", "."])
-run(["python3", "tests/catalog_cli_smoke.py"])
+if shutil.which("omarchy"):
+    run(["omarchy", "plugin", "validate", "."])
+else:
+    print("SKIP Omarchy manifest validator: omarchy is not installed", flush=True)
+if all(shutil.which("omarchy-plugin-" + name) for name in ("add", "update", "remove")):
+    run(["python3", "tests/catalog_cli_smoke.py"])
+else:
+    print("SKIP Omarchy catalog CLI integration: Omarchy CLI scripts are not installed", flush=True)
 if args.qml:
+    run(["python3", "tests/search_qml_smoke.py"])
+    run(["python3", "tests/scrollbar_qml_smoke.py"])
+    run(["python3", "tests/standalone_close_qml.py"])
+    run(["python3", "tests/standalone_qml_smoke.py"])
     run(["python3", "tests/qml_smoke.py"])
     run(["python3", "tests/first_open_qml_smoke.py"])
     run(["python3", "tests/keymap_qml_smoke.py"])

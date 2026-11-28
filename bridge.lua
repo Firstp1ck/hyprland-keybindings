@@ -3,7 +3,7 @@ local M = {}
 local home = assert(os.getenv("HOME"), "HOME is required")
 local config = (os.getenv("XDG_CONFIG_HOME") or home .. "/.config") .. "/hypr/keybindings-editor"
 local state_dir = (os.getenv("XDG_STATE_HOME") or home .. "/.local/state") .. "/omarchy-keybindings"
-local original, records, counts, commands, current_submap
+local original, records, counts, commands, dispatchers, current_submap
 local this_source = debug.getinfo(1, "S").source
 local system_prefix = (os.getenv("OMARCHY_PATH") or "/usr/share/omarchy"):gsub("/+$", "") .. "/default/hypr/"
 
@@ -85,20 +85,43 @@ end
 local function restore()
   if not original then return end
   hl.bind, hl.unbind, hl.define_submap = original.bind, original.unbind, original.define_submap
-  hl.dsp.exec_cmd = original.exec_cmd
+  for _, entry in ipairs(original.dispatchers) do entry.owner[entry.key] = entry.fn end
   _G.__omarchy_keybindings_restore = nil
 end
 
 function M.start()
   if _G.__omarchy_keybindings_restore then _G.__omarchy_keybindings_restore() end
-  original = { bind = hl.bind, unbind = hl.unbind, define_submap = hl.define_submap, exec_cmd = hl.dsp.exec_cmd }
-  records, counts, commands, current_submap = {}, {}, {}, ""
+  original = { bind = hl.bind, unbind = hl.unbind, define_submap = hl.define_submap, exec_cmd = hl.dsp.exec_cmd, dispatchers = {} }
+  records, counts, commands, dispatchers, current_submap = {}, {}, {}, {}, ""
   _G.__omarchy_keybindings_restore = restore
-  hl.dsp.exec_cmd = function(command, ...)
-    local action = original.exec_cmd(command, ...)
-    if action ~= nil then commands[action] = command end
-    return action
+  local seen = {}
+  local function capture_factories(owner, prefix)
+    if seen[owner] then return end
+    seen[owner] = true
+    for key, fn in pairs(owner) do
+      local name = prefix .. key
+      if type(fn) == "table" then capture_factories(fn, name .. ".")
+      elseif type(fn) == "function" then
+        original.dispatchers[#original.dispatchers + 1] = {owner = owner, key = key, fn = fn}
+        owner[key] = function(...)
+          local action = fn(...)
+          if action ~= nil then
+            -- Presentation metadata only; never part of binding IDs or saved overrides.
+            local param = select(1, ...)
+            local kind = type(param)
+            local params
+            if kind == "table" then params = clean_options(param)
+            elseif kind == "string" or kind == "number" or kind == "boolean" then params = param end
+            if name == "exec_cmd" then params = nil end
+            dispatchers[action] = {name = name, params = params}
+            if name == "exec_cmd" then commands[action] = param end
+          end
+          return action
+        end
+      end
+    end
   end
+  capture_factories(hl.dsp, "")
   hl.bind = function(keys, action, options)
     options = copy(options)
     local source, line = source_location()
@@ -107,7 +130,7 @@ function M.start()
     counts[stem] = (counts[stem] or 0) + 1
     records[#records + 1] = {
       id = stem .. "\31" .. counts[stem], keys = keys, action = action,
-      options = options, command = commands[action], submap = current_submap,
+      options = options, command = commands[action], dispatcher = dispatchers[action], submap = current_submap,
       source = source, line = line, active = true,
       portable = portable_source(source, counts[stem]),
     }
@@ -155,7 +178,7 @@ local function apply_and_export()
       by_id[row.id] = true
       base[#base + 1] = {
         id = row.id, keys = row.keys, description = row.options.description or "",
-        options = clean_options(row.options), command = row.command,
+        options = clean_options(row.options), command = row.command, dispatcher = row.dispatcher,
         submap = row.submap, source = row.source, line = row.line, portable = row.portable,
         system_default = row.source:sub(1, #system_prefix) == system_prefix,
       }

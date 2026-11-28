@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.0
+
+- Add standalone Quickshell support for Lua-based Hyprland, including EndeavourOS, without Omarchy commands or shell modules.
+- Add standalone installation, launcher, update and detach paths with the existing backup and shortcut-preservation checks.
+- Keep the Omarchy plugin host, theme, loader path and saved settings compatible.
+- Name and categorize bindings without descriptions using command and native dispatcher metadata, without changing saved binding identities.
+- Keep the main list's scrollbar visible while its content overflows.
+- Unify search across displayed titles, keybinds and sections, with word prefixes, key aliases, interchangeable spaces/`+`, stable results while typing separators, a Clear button and a result count.
+- Display readable key and mouse-button names, with layout-aware physical keycodes and raw codes preserved for editing and saved maps.
+- Run core and hidden QML checks without requiring an Omarchy installation; report unavailable catalog checks explicitly.
+
 ## 0.3.0
 
 - Export saved or staged keybind maps as portable `.keymap.json` files. Save to a timestamped default filename in one click, or choose another destination.

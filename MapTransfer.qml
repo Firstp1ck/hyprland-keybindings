@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import QtQuick.Controls as Controls
 import QtQuick.Dialogs
 import Quickshell
-import qs.Commons
+import qs.Commons as Commons
 import qs.Ui as Ui
 import "Model.js" as Model
 
@@ -33,13 +33,13 @@ Rectangle {
     readonly property var exportState: !host ? null : source === "staged" ? host.draft : (host.snapshot ? host.snapshot.state : null)
     onSourceChanged: invalidate()
     readonly property bool picking: picker.visible || folderPicker.visible
-    readonly property var previewRows: preview && preview.state ? Model.derive(host.snapshot.rows, preview.state) : []
+    readonly property var previewRows: preview && preview.state ? Model.derive(host.snapshot.rows, preview.state, host.keyNames) : []
     readonly property var overlaps: Model.conflicts(previewRows)
-    readonly property string overlapDetails: previewRows.filter(function(row) { return !!overlaps[row.id]; }).map(function(row) { return row.keys + " · " + row.description; }).join("\n")
+    readonly property string overlapDetails: previewRows.filter(function(row) { return !!overlaps[row.id]; }).map(function(row) { return row.displayKeys + " · " + row.displayDescription; }).join("\n")
     visible: false
     onVisibleChanged: if (!visible && host) host.focusAfterTransfer()
-    color: Color.background
-    border.color: Color.popups.border
+    color: Commons.Color.background
+    border.color: Commons.Color.popups.border
     border.width: 2
 
     function begin(kind) {
@@ -225,9 +225,9 @@ Rectangle {
         onAccepted: transfer.selectedDirectory(selectedFolder)
     }
     component Label: Text {
-        color: Color.foreground
-        font.family: Style.font.family
-        font.pixelSize: Style.font.body
+        color: Commons.Color.foreground
+        font.family: Commons.Style.font.family
+        font.pixelSize: Commons.Style.font.body
         textFormat: Text.PlainText
         wrapMode: Text.Wrap
     }
@@ -238,10 +238,10 @@ Rectangle {
     }
     MouseArea { anchors.fill: parent }
     ColumnLayout {
-        anchors.fill: parent; anchors.margins: Style.space(22); spacing: Style.space(10)
+        anchors.fill: parent; anchors.margins: Commons.Style.space(22); spacing: Commons.Style.space(10)
         RowLayout {
             Layout.fillWidth: true
-            Label { Layout.fillWidth: true; text: transfer.operation === "import" ? "Import keybind map" : "Export keybind map"; font.pixelSize: Style.space(24); font.bold: true }
+            Label { Layout.fillWidth: true; text: transfer.operation === "import" ? "Import keybind map" : "Export keybind map"; font.pixelSize: Commons.Style.space(24); font.bold: true }
             Action { text: transfer.host.busy ? "Cancel transfer" : "Cancel"; enabled: true; onClicked: transfer.cancel() }
         }
         Label {
@@ -285,7 +285,7 @@ Rectangle {
             visible: transfer.operation === "import"; Layout.fillWidth: true
             Action { text: "Merge"; selected: transfer.mode === "merge"; onClicked: { transfer.mode = "merge"; if (pathField.text) transfer.review(); } }
             Action { text: "Replace"; selected: transfer.mode === "replace"; onClicked: { transfer.mode = "replace"; if (pathField.text) transfer.review(); } }
-            Label { Layout.fillWidth: true; text: transfer.mode === "merge" ? "Keep unrelated current edits. Resolve overlapping fields below." : "Replaces ALL editor customizations, including the current draft. Base Lua configuration remains unchanged."; color: transfer.mode === "replace" ? Color.urgent : Color.foreground }
+            Label { Layout.fillWidth: true; text: transfer.mode === "merge" ? "Keep unrelated current edits. Resolve overlapping fields below." : "Replaces ALL editor customizations, including the current draft. Base Lua configuration remains unchanged."; color: transfer.mode === "replace" ? Commons.Color.urgent : Commons.Color.foreground }
         }
         Label {
             Layout.fillWidth: true; visible: !!transfer.preview
@@ -295,7 +295,7 @@ Rectangle {
         }
         RowLayout {
             visible: transfer.operation === "import" && !!transfer.preview; Layout.fillWidth: true
-            Label { Layout.fillWidth: true; text: Object.keys(transfer.overlaps).length + " overlapping binding(s) in the result. Overlaps remain advisory."; color: Color.urgent }
+            Label { Layout.fillWidth: true; text: Object.keys(transfer.overlaps).length + " overlapping binding(s) in the result. Overlaps remain advisory."; color: Commons.Color.urgent }
             Action { text: transfer.showOverlaps ? "Hide overlaps" : "Show overlaps"; onClicked: transfer.showOverlaps = !transfer.showOverlaps }
         }
         Label {
@@ -307,7 +307,7 @@ Rectangle {
         Label {
             Layout.fillWidth: true; visible: transfer.operation === "import" && !transfer.preview && transfer.directorySkipped > 0
             text: transfer.directorySkipped + " candidate file(s) excluded: invalid, unreadable, oversized, or not regular files."
-            color: Color.urgent
+            color: Commons.Color.urgent
         }
         ListView {
             id: mapFileList
@@ -315,7 +315,7 @@ Rectangle {
             Layout.fillWidth: true; Layout.fillHeight: true; clip: true
             visible: transfer.operation === "import" && !transfer.preview
             model: transfer.directoryFiles
-            spacing: Style.space(6)
+            spacing: Commons.Style.space(6)
             Controls.ScrollBar.vertical: Controls.ScrollBar {}
             delegate: Controls.ItemDelegate {
                 required property var modelData
@@ -331,8 +331,8 @@ Rectangle {
             visible: transfer.operation !== "import" || !!transfer.preview
             Layout.fillWidth: true; Layout.fillHeight: true; clip: true; contentWidth: availableWidth
             ColumnLayout {
-                width: parent.width; spacing: Style.space(10)
-                Label { Layout.fillWidth: true; visible: transfer.showOverlaps; text: transfer.overlapDetails; color: Color.urgent }
+                width: parent.width; spacing: Commons.Style.space(10)
+                Label { Layout.fillWidth: true; visible: transfer.showOverlaps; text: transfer.overlapDetails; color: Commons.Color.urgent }
                 Label { Layout.fillWidth: true; visible: transfer.operation === "import" && !!transfer.preview; text: transfer.preview && transfer.preview.warnings ? transfer.preview.warnings.join("\n") : "" }
                 Repeater {
                     model: transfer.preview && transfer.preview.entries ? transfer.preview.entries : []
@@ -341,13 +341,13 @@ Rectangle {
                         required property var modelData
                         property bool details: false
                         Layout.fillWidth: true
-                        implicitHeight: entryLayout.implicitHeight + Style.space(20)
-                        color: Color.background; border.color: Color.popups.border; radius: Style.cornerRadius
+                        implicitHeight: entryLayout.implicitHeight + Commons.Style.space(20)
+                        color: Commons.Color.background; border.color: Commons.Color.popups.border; radius: Commons.Style.cornerRadius
                         ColumnLayout {
                             id: entryLayout
-                            anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: Style.space(10)
+                            anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: Commons.Style.space(10)
                             Label { Layout.fillWidth: true; text: entryCard.modelData.label + " · " + entryCard.modelData.status; font.bold: true }
-                            Label { Layout.fillWidth: true; visible: !!entryCard.modelData.message || !!entryCard.modelData.warning; text: entryCard.modelData.message || entryCard.modelData.warning || ""; color: Color.urgent }
+                            Label { Layout.fillWidth: true; visible: !!entryCard.modelData.message || !!entryCard.modelData.warning; text: entryCard.modelData.message || entryCard.modelData.warning || ""; color: Commons.Color.urgent }
                             RowLayout {
                                 Layout.fillWidth: true
                                 Action { text: entryCard.details ? "Hide values" : "Before / after and commands"; onClicked: entryCard.details = !entryCard.details }
@@ -357,7 +357,7 @@ Rectangle {
                             Controls.TextArea {
                                 Layout.fillWidth: true; visible: entryCard.details
                                 readOnly: true; selectByMouse: true; textFormat: TextEdit.PlainText; wrapMode: TextEdit.Wrap
-                                color: Color.foreground
+                                color: Commons.Color.foreground
                                 text: "Before:\n" + JSON.stringify(entryCard.modelData.before, null, 2) + "\nAfter:\n" + JSON.stringify(entryCard.modelData.after, null, 2) + (entryCard.modelData.imported ? "\nImported reference and patch:\n" + JSON.stringify(entryCard.modelData.imported, null, 2) : "")
                             }
                             Controls.ComboBox {
@@ -394,16 +394,16 @@ Rectangle {
                         required property var modelData
                         Layout.fillWidth: true
                         text: (modelData.restored ? "Restore captured base binding" : "Remove/replace current customization") + ":\n" + JSON.stringify(modelData.before) + "\nAfter: " + JSON.stringify(modelData.after)
-                        color: Color.urgent
+                        color: Commons.Color.urgent
                     }
                 }
             }
         }
-        Label { Layout.fillWidth: true; visible: !!transfer.host.error; text: transfer.host.error; color: Color.urgent }
+        Label { Layout.fillWidth: true; visible: !!transfer.host.error; text: transfer.host.error; color: Commons.Color.urgent }
         Label { Layout.fillWidth: true; visible: transfer.host.busy; text: "Working… transfers time out after 15 seconds." }
         ColumnLayout {
             Layout.fillWidth: true; visible: transfer.confirmingReplace && !!transfer.preview
-            Label { Layout.fillWidth: true; color: Color.urgent; text: "Confirm replacement of all editor customizations. " + (transfer.preview && transfer.preview.removals ? transfer.preview.removals.length : 0) + " current customization(s) will be removed or replaced. Removed overrides restore captured base actions. An empty map resets every editor customization. This is staged, not applied." }
+            Label { Layout.fillWidth: true; color: Commons.Color.urgent; text: "Confirm replacement of all editor customizations. " + (transfer.preview && transfer.preview.removals ? transfer.preview.removals.length : 0) + " current customization(s) will be removed or replaced. Removed overrides restore captured base actions. An empty map resets every editor customization. This is staged, not applied." }
             Controls.CheckBox {
                 visible: !!transfer.preview && transfer.preview.skipped > 0
                 enabled: !transfer.host.busy; checked: transfer.partialConfirmed
@@ -412,7 +412,7 @@ Rectangle {
             }
             RowLayout {
                 Action { text: "Back to preview"; onClicked: transfer.confirmingReplace = false }
-                Action { text: "Confirm replace and stage"; foreground: Color.urgent; enabled: !transfer.host.busy && !!transfer.preview && (transfer.preview.skipped === 0 || transfer.partialConfirmed); onClicked: transfer.stage(true) }
+                Action { text: "Confirm replace and stage"; foreground: Commons.Color.urgent; enabled: !transfer.host.busy && !!transfer.preview && (transfer.preview.skipped === 0 || transfer.partialConfirmed); onClicked: transfer.stage(true) }
             }
         }
         RowLayout {

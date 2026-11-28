@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("backend", ROOT / "backend.py")
@@ -18,6 +19,32 @@ def addition(**changes):
     row = {"id": "custom-test", "keys": "SUPER + K", "description": "Test", "category": "Custom", "command": "printf harmless", "submap": "", "options": {}}
     row.update(changes)
     return row
+
+
+class KeyboardNameTests(unittest.TestCase):
+    def test_real_xkb_layouts_and_main_device(self):
+        devices = {"keyboards": [
+            {"name": "us", "layout": "us"},
+            {"name": "swiss", "layout": "ch", "variant": "de_nodeadkeys", "options": "numpad:pc", "main": True},
+        ]}
+        names = b.keyboard_names(devices)
+        self.assertEqual(names["default"]["code:29"], "z")
+        self.assertEqual(names["devices"]["us"]["code:29"], "y")
+        self.assertEqual(names["default"]["code:49"], "§")
+        self.assertEqual(names["default"]["code:94"], "<")
+        self.assertEqual(names["default"]["code:104"], "KP_Enter")
+        self.assertTrue(names["devices"]["us"]["code:87"].startswith("KP_"))
+
+    def test_selected_layout_group(self):
+        names = b.keyboard_names({"keyboards": [{"name": "multi", "layout": "us,ch", "variant": ",de_nodeadkeys", "active_layout_index": 1, "main": True}]})
+        self.assertEqual(names["default"]["code:29"], "z")
+
+    def test_optional_metadata_failure_does_not_block_editor(self):
+        with mock.patch.object(b, "run", side_effect=b.EditorError("compositor unavailable")):
+            self.assertEqual(b.live_keyboard_names(), {})
+        with mock.patch.object(b.ctypes, "CDLL", side_effect=OSError("library unavailable")):
+            with mock.patch.object(b, "run", return_value='{"keyboards": []}'):
+                self.assertEqual(b.live_keyboard_names(), {})
 
 
 class ValidationTests(unittest.TestCase):

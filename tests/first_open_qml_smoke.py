@@ -13,7 +13,7 @@ with tempfile.TemporaryDirectory(prefix="keybindings setup qml ") as temp:
     plugin = path / "plugin"
     plugin.mkdir()
     for name in ("Commons", "Ui"):
-        (path / name).symlink_to(Path("/usr/share/omarchy/shell") / name)
+        (path / name).symlink_to((Path("/usr/share/omarchy/shell") if Path("/usr/share/omarchy/shell").is_dir() else ROOT) / name)
     for name in ("Keybindings.qml", "MapTransfer.qml", "Model.js", "Recorder.js"):
         shutil.copy2(ROOT / name, plugin / name)
     (plugin / "install.py").write_text('''import json, pathlib, sys, time

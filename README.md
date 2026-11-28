@@ -1,8 +1,8 @@
-# Omarchy keybinding editor
+# Hyprland keybinding editor
 
-Browse Hyprland shortcuts by category, change existing bindings, and create or delete bindings in an Omarchy-themed panel.
+Browse Hyprland shortcuts by category, change existing bindings, and create or delete bindings. Run it as an Omarchy plugin or a standalone Quickshell application.
 
-Version 0.3.0 targets Omarchy 4 with Lua-based Hyprland 0.56.2 and Quickshell 0.3.1. Older `.conf`-based setups are not supported. This is a community plugin, not an official Omarchy component.
+Version 0.4.0 supports Omarchy 4 and standalone Lua-based Hyprland. Standalone support is checked on EndeavourOS with Hyprland 0.57.2 and Quickshell 0.3.2. Older `.conf`-based setups are not supported. This is a community plugin, not an official Omarchy component.
 
 ## Main Window
 
@@ -12,7 +12,10 @@ Browse categories in the left sidebar or use the warning button next to search t
 
 ## What you can do
 
-- Search descriptions, shortcuts, categories, commands, and source names.
+- Search the displayed title, keybind, and section together. Every word must match the start of a word in one of those fields; word order and case do not matter. Commands, source paths, and submaps are not searched separately.
+- Spaces and `+` are interchangeable: `super d`, `super+d`, and `Super + D` give the same results, including shortcuts with additional modifiers. Trailing spaces or `+` keep the current results. Combine fields with queries such as `applications discord` or `windows super`; key aliases such as `win` and `control` work too. An empty search shows every binding allowed by the section and shared-shortcut filters. Clear resets the query; the result count shows matches out of the full catalog.
+- View readable mouse buttons, scrolling, media keys and keyboard names. Physical `code:` bindings use the keyboard's active configured XKB layout when available; search accepts both readable names and raw codes. Editing and exports retain Hyprland's original key syntax.
+- Bindings without descriptions get display names and categories from captured Hyprland actions or commands. Lua callbacks show their source location. These labels do not change your saved descriptions or binding identities.
 - Change a shortcut while keeping its original action, or record the combination you want.
 - Reset an Omarchy-provided binding to its system-default shortcut, action, behavior, and category.
 - Create a shortcut for a shell command, or replace an existing action with a command.
@@ -21,7 +24,45 @@ Browse categories in the left sidebar or use the warning button next to search t
 - See shared-shortcut warnings without being prevented from saving.
 - Export your saved or staged keybind map and import app-created maps with Merge or Replace.
 
-## Open
+## Standalone Hyprland
+
+Requires a running Hyprland session using `~/.config/hypr/hyprland.lua`, Python 3, Lua, `luac`, and Quickshell with `qs` on your PATH. Omarchy is not required. Custom `XDG_CONFIG_HOME`, `XDG_STATE_HOME` and `XDG_DATA_HOME` are respected.
+
+Review the source, then run from this checkout:
+
+```sh
+python3 -B install.py install --mode standalone
+```
+
+Installation copies the application to `~/.config/quickshell/keybindings-editor/`, backs up your Lua entry point, adds capture/apply hooks around the configuration, and reloads Hyprland. It checks that effective bindings are unchanged and rolls back the entry point on failure. User-owned symlinks inside your home are preserved. It also creates a **Keybinding editor** application-launcher entry. No system packages are installed, and your existing Quickshell configuration is preserved.
+
+Open it from your application launcher, or run:
+
+```sh
+python3 -B "${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/keybindings-editor/launch.py"
+```
+
+Running that command again toggles the existing editor. Closing with unsaved edits asks for confirmation. Standalone mode uses its bundled dark theme and controls; Omarchy mode continues to use the shell's theme and controls. Both modes share staging, recording, map transfer and saved settings. Existing Lua bindings have **Restore original**; **Reset to system default** is reserved for captured Omarchy defaults.
+
+To replace another keybinding viewer, change its launcher or menu command to the `launch.py` command above. The installer does not edit bars or remove other viewers and their data.
+
+For updates, save or discard your draft and close the editor, then run from the updated source checkout:
+
+```sh
+python3 -B update.py --mode standalone
+```
+
+The updater backs up the installed application and saved choices, checks effective shortcuts after reload, and restores the previous application on failure. It controls only this editor's Quickshell instance. Other bars and shells keep running.
+
+To detach the loader and remove the launcher entry:
+
+```sh
+python3 -B "${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/keybindings-editor/install.py" uninstall --mode standalone
+```
+
+Detach before deleting application files. Saved choices, installed files and backups remain for recovery. The backup locations below apply to both modes. Use the explicit mode when managing a machine that has both environments installed.
+
+## Open on Omarchy
 
 Open the installed and enabled plugin with the command below. On first open, review the setup prompt and press **Confirm**. After setup, you can also find **Keybinding editor** in your application launcher.
 
@@ -76,7 +117,7 @@ Replace never rewrites your underlying Lua configuration. Removing an old custom
 
 On another machine, commands, paths, applications, layouts, and submaps may differ. Existing Lua actions stay on the receiving machine; they are not copied into the map. If a file or configuration changes during review, start a fresh preview. Cancel or timeout leaves the draft unchanged; if an export was already saving, check the destination before retrying.
 
-## Install
+## Install on Omarchy
 
 Requires a running Omarchy shell, Hyprland with Lua configuration, Python 3, Lua, and `luac`. The `omarchy`, `omarchy-shell`, `hyprctl`, and `qs` commands must be available. Installation runs as your normal user and does not install system packages.
 
@@ -124,7 +165,7 @@ This copies the runtime and setup tools into your plugin directory, sets up the 
 
 Keep your existing installation and use the copied-install update path below, including for version 0.2.1. The loader path and saved settings remain compatible. Do not run `omarchy plugin add` over an existing copy or delete saved settings to force setup; automatic conversion to a Git checkout is not supported.
 
-## Update
+## Update on Omarchy
 
 Save or discard drafts and close the editor before either update method.
 
@@ -165,7 +206,7 @@ This backs up the installed plugin, preserves saved bindings, verifies that shor
 
 Failed Apply operations restore the previous managed settings and attempt another reload. Any failed rollback reload is reported in the panel. Do not edit the managed settings file by hand. Use **Restore original** for a binding, or **Discard / reload** for unsaved changes.
 
-## Remove
+## Remove on Omarchy
 
 Detach the loader **before** removing plugin files. Save or discard drafts and close the editor, then run:
 
@@ -194,7 +235,7 @@ Omarchy deletes Git-managed plugin directories and backs up copied ones. Setting
 
 ## Support
 
-Report bugs through [GitHub Issues](https://github.com/Firstp1ck/omarchy-keybindings/issues). Include your Omarchy, Hyprland, and Quickshell versions and steps to reproduce. Remove private commands and paths before sharing configuration or screenshots.
+Report bugs through [GitHub Issues](https://github.com/Firstp1ck/omarchy-keybindings/issues). Include the host mode, distribution, Hyprland and Quickshell versions, and steps to reproduce. On Omarchy, include its version too. Remove private commands and paths before sharing configuration or screenshots.
 
 For implementation details, checks, and testing limits, see [DEVELOPMENT.md](DEVELOPMENT.md).
 

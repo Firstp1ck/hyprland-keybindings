@@ -5,7 +5,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
-import qs.Commons
+import qs.Commons as Commons
 import qs.Ui as Ui
 import "Model.js" as Model
 import "Recorder.js" as Recorder
@@ -14,6 +14,7 @@ Item {
     id: root
     property var shell: null
     property var manifest: null
+    property string hostMode: "omarchy"
     property string omarchyPath: Quickshell.env("OMARCHY_PATH")
     property bool opened: false
     property bool busy: false
@@ -44,6 +45,7 @@ Item {
     property bool transferTimedOut: false
     property string transferStopReason: ""
     property alias transferPanel: mapTransfer
+    readonly property alias editorContent: card
     onDraftChanged: if (!importingDraft) importUndo = null
     property bool setupRequired: false
     property string setupNotice: ""
@@ -55,15 +57,20 @@ Item {
     onOpenedChanged: if (!opened) abortRecording("")
     onEditingChanged: if (!editing) abortRecording("")
     onConfirmActionChanged: if (confirmAction) abortRecording("")
-    readonly property color secondaryText: Qt.rgba(Color.foreground.r, Color.foreground.g, Color.foreground.b, 0.75)
+    readonly property color secondaryText: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.75)
     readonly property string backendPath: Qt.resolvedUrl("backend.py").toString().replace(/^file:\/\//, "")
     readonly property string installerPath: Qt.resolvedUrl("install.py").toString().replace(/^file:\/\//, "")
-    readonly property var rows: Model.derive(snapshot ? snapshot.rows : [], draft)
+    readonly property var keyNames: snapshot ? (snapshot.keyNames || {}) : ({})
+    readonly property var rows: Model.derive(snapshot ? snapshot.rows : [], draft, keyNames)
     readonly property var conflictMap: Model.conflicts(rows)
     readonly property var categoryRows: Model.categories(rows)
     readonly property int conflictCount: Object.keys(conflictMap).length
     readonly property int changeCount: snapshot ? Model.changes(snapshot.state, draft) : 0
     readonly property var shownRows: Model.filtered(rows, search.text, selectedCategory, onlyConflicts, conflictMap)
+    function clearSearch() {
+        search.text = "";
+        search.forceActiveFocus();
+    }
     readonly property var flagNames: [
         {key: "repeating", label: "Repeat"}, {key: "release", label: "On release"},
         {key: "locked", label: "While locked"}, {key: "long_press", label: "Long press"},
@@ -75,7 +82,7 @@ Item {
         var candidate = {id: editingRow ? editingRow.id : "__preview", keys: shortcut.text,
             submap: submapField.text, options: editedOptions, description: description.text};
         return rows.filter(function(row) { return row.id !== candidate.id && Model.overlaps(candidate, row); })
-                   .map(function(row) { return row.description || row.keys; });
+                   .map(function(row) { return Model.label(row); });
     }
 
     function open(payloadJson) {
@@ -110,6 +117,7 @@ Item {
         var script = action === "status" || action === "setup" ? installerPath : backendPath;
         // Status/setup must not create bytecode in the watched plugin directory.
         backend.command = ["python3", "-B", decodeURIComponent(script), action];
+        if (script === installerPath) backend.command = backend.command.concat(["--mode", hostMode]);
         backend.running = true;
     }
     function load() { importUndo = null; request("status", null); }
@@ -224,7 +232,7 @@ Item {
     }
     function stage() {
         if (recording) return;
-        if (!shortcut.text.trim() || !categoryField.text.trim() || !description.text.trim()
+        if (!shortcut.text.trim() || !categoryField.text.trim() || ((!editingRow || editingRow.custom) && !description.text.trim())
                 || (actionMode.value === "command" && !commandField.text.trim())) {
             error = "Enter a shortcut, description, category, and command if selected."; return;
         }
@@ -391,9 +399,9 @@ Item {
     }
 
     component Label: Text {
-        color: Color.foreground
-        font.family: Style.font.family
-        font.pixelSize: Style.font.body
+        color: Commons.Color.foreground
+        font.family: Commons.Style.font.family
+        font.pixelSize: Commons.Style.font.body
         textFormat: Text.PlainText
         wrapMode: Text.WordWrap
     }
@@ -419,17 +427,17 @@ Item {
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.keyboardFocus: root.opened && !mapTransfer.picking ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
-        Rectangle { anchors.fill: parent; color: Color.menu.scrim }
+        Rectangle { anchors.fill: parent; color: Commons.Color.menu.scrim }
         MouseArea { anchors.fill: parent; onClicked: root.dismiss() }
         Rectangle {
             id: card
             anchors.centerIn: parent
-            width: Math.min(parent.width - Style.space(32), Style.space(1120))
-            height: Math.min(parent.height - Style.space(40), Style.space(760))
-            color: Color.background
-            border.color: Color.popups.border
-            border.width: Math.max(1, Style.space(2))
-            radius: Style.cornerRadius
+            width: Math.min(parent.width - Commons.Style.space(32), Commons.Style.space(1120))
+            height: Math.min(parent.height - Commons.Style.space(40), Commons.Style.space(760))
+            color: Commons.Color.background
+            border.color: Commons.Color.popups.border
+            border.width: Math.max(1, Commons.Style.space(2))
+            radius: Commons.Style.cornerRadius
             MouseArea { anchors.fill: parent }
             Keys.onEscapePressed: {
                 if (root.recording) root.cancelRecording();
@@ -442,14 +450,14 @@ Item {
             }
             ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: Style.space(22)
-                spacing: Style.space(14)
+                anchors.margins: Commons.Style.space(22)
+                spacing: Commons.Style.space(14)
                 enabled: !root.editing && !root.confirmAction && !mapTransfer.visible
                 RowLayout {
                     Layout.fillWidth: true
                     ColumnLayout {
-                        Label { text: "Keybindings"; font.pixelSize: Style.space(25); font.bold: true }
-                        Label { text: "OMARCHY  /  HYPRLAND"; color: Color.accent; font.pixelSize: Style.font.caption }
+                        Label { text: "Keybindings"; font.pixelSize: Commons.Style.space(25); font.bold: true }
+                        Label { text: root.hostMode === "omarchy" ? "OMARCHY  /  HYPRLAND" : "HYPRLAND"; color: Commons.Color.accent; font.pixelSize: Commons.Style.font.caption }
                     }
                     Item { Layout.fillWidth: true }
                     Action { text: "Import…"; enabled: !!root.snapshot && !root.busy; onClicked: root.openTransfer("import") }
@@ -459,20 +467,28 @@ Item {
                 }
                 RowLayout {
                     Layout.fillWidth: true
-                    Ui.TextField { id: search; objectName: "bindingSearch"; Layout.fillWidth: true; placeholderText: "Search shortcuts, actions, or categories…" }
-                    Action { text: root.conflictCount + " shared"; selected: root.onlyConflicts; foreground: root.conflictCount ? Color.urgent : Color.foreground; onClicked: root.onlyConflicts = !root.onlyConflicts }
+                    Ui.TextField { id: search; objectName: "bindingSearch"; Layout.fillWidth: true; placeholderText: "Search title, keybind, or section…" }
+                    Action { objectName: "clearBindingSearch"; text: "Clear"; visible: search.text.length > 0; onClicked: root.clearSearch() }
+                    Label { objectName: "bindingSearchCount"; text: root.shownRows.length + " / " + root.rows.length; color: root.secondaryText }
+                    Action { text: root.conflictCount + " shared"; selected: root.onlyConflicts; foreground: root.conflictCount ? Commons.Color.urgent : Commons.Color.foreground; onClicked: root.onlyConflicts = !root.onlyConflicts }
+                }
+                Label {
+                    Layout.fillWidth: true
+                    text: "Combine words from titles, keybinds, and sections. Spaces and + work alike · e.g. super d or windows super."
+                    color: root.secondaryText
+                    font.pixelSize: Commons.Style.font.bodySmall
                 }
                 Label {
                     Layout.fillWidth: true
                     text: "Shared shortcuts are allowed. Warnings never block Apply. Keycode/symbol aliases and device layouts may need a manual check."
                     color: root.secondaryText
-                    font.pixelSize: Style.font.bodySmall
+                    font.pixelSize: Commons.Style.font.bodySmall
                 }
                 Label {
                     Layout.fillWidth: true
                     visible: !!root.snapshot && root.snapshot.warnings.length > 0
                     text: root.snapshot ? root.snapshot.warnings.join("\n") : ""
-                    color: Color.urgent
+                    color: Commons.Color.urgent
                 }
                 Action {
                     visible: !!root.snapshot && root.snapshot.orphans.length > 0
@@ -482,15 +498,15 @@ Item {
                 RowLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    spacing: Style.space(16)
+                    spacing: Commons.Style.space(16)
                     Controls.ScrollView {
-                        Layout.preferredWidth: Math.min(Style.space(205), card.width * 0.26)
+                        Layout.preferredWidth: Math.min(Commons.Style.space(205), card.width * 0.26)
                         Layout.fillHeight: true
                         clip: true
                         contentWidth: availableWidth
                         Column {
                             width: parent.width
-                            spacing: Style.space(5)
+                            spacing: Commons.Style.space(5)
                             Action { width: parent.width; text: "All  ·  " + root.rows.length; selected: !root.selectedCategory; leftAlign: true; onClicked: root.selectedCategory = "" }
                             Repeater {
                                 model: root.categoryRows
@@ -512,29 +528,35 @@ Item {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         clip: true
-                        spacing: Style.space(6)
+                        spacing: Commons.Style.space(6)
                         model: root.shownRows
-                        Controls.ScrollBar.vertical: Controls.ScrollBar {}
+                        Controls.ScrollBar.vertical: Controls.ScrollBar {
+                            objectName: "bindingScrollbar"
+                            policy: bindingList.contentHeight > bindingList.height
+                                ? Controls.ScrollBar.AlwaysOn : Controls.ScrollBar.AlwaysOff
+                            palette.mid: Commons.Color.foreground
+                            palette.dark: Commons.Color.accent
+                        }
                         section.property: "category"
                         section.delegate: Label {
                             required property string section
                             width: bindingList.width
-                            height: Style.space(30)
+                            height: Commons.Style.space(30)
                             text: section
-                            color: Color.accent
+                            color: Commons.Color.accent
                             font.bold: true
                             verticalAlignment: Text.AlignVCenter
                         }
                         delegate: Rectangle {
                             id: bindingRow
                             required property var modelData
-                            width: bindingList.width - Style.space(12)
-                            height: rowContent.implicitHeight + Style.space(22)
-                            color: ListView.isCurrentItem ? Style.selectedFillFor(Color.foreground, Color.accent)
-                                : rowMouse.containsMouse || activeFocus ? Style.hoverFillFor(Color.foreground, Color.accent) : Style.normalFillFor(Color.foreground, Color.accent)
-                            border.color: root.conflictMap[modelData.id] ? Color.urgent : (ListView.isCurrentItem || activeFocus ? Color.accent : "transparent")
+                            width: bindingList.width - Commons.Style.space(12)
+                            height: rowContent.implicitHeight + Commons.Style.space(22)
+                            color: ListView.isCurrentItem ? Commons.Style.selectedFillFor(Commons.Color.foreground, Commons.Color.accent)
+                                : rowMouse.containsMouse || activeFocus ? Commons.Style.hoverFillFor(Commons.Color.foreground, Commons.Color.accent) : Commons.Style.normalFillFor(Commons.Color.foreground, Commons.Color.accent)
+                            border.color: root.conflictMap[modelData.id] ? Commons.Color.urgent : (ListView.isCurrentItem || activeFocus ? Commons.Color.accent : "transparent")
                             border.width: 1
-                            radius: Style.cornerRadius
+                            radius: Commons.Style.cornerRadius
                             activeFocusOnTab: true
                             // Wrapped conflict text can change height after the model's first layout.
                             onHeightChanged: if (activeFocus) Qt.callLater(root.ensureFocusedRowVisible)
@@ -544,20 +566,20 @@ Item {
                             ColumnLayout {
                                 id: rowContent
                                 anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
-                                anchors.margins: Style.space(11)
-                                spacing: Style.space(4)
+                                anchors.margins: Commons.Style.space(11)
+                                spacing: Commons.Style.space(4)
                                 RowLayout {
                                     Layout.fillWidth: true
-                                    Label { Layout.fillWidth: true; text: bindingRow.modelData.description || "Unnamed action"; font.bold: true; font.strikeout: !!bindingRow.modelData.disabled }
-                                    Label { text: bindingRow.modelData.disabled ? "DISABLED" : bindingRow.modelData.modified ? "CUSTOMIZED" : ""; font.pixelSize: Style.font.caption; color: root.secondaryText }
+                                    Label { Layout.fillWidth: true; text: bindingRow.modelData.displayDescription; font.bold: true; font.strikeout: !!bindingRow.modelData.disabled }
+                                    Label { text: bindingRow.modelData.disabled ? "DISABLED" : bindingRow.modelData.modified ? "CUSTOMIZED" : ""; font.pixelSize: Commons.Style.font.caption; color: root.secondaryText }
                                 }
-                                Label { Layout.fillWidth: true; text: bindingRow.modelData.keys + (bindingRow.modelData.submap ? "  [" + bindingRow.modelData.submap + "]" : ""); color: Color.accent }
+                                Label { Layout.fillWidth: true; text: bindingRow.modelData.displayKeys + (bindingRow.modelData.submap ? "  [" + bindingRow.modelData.submap + "]" : ""); color: Commons.Color.accent }
                                 Label {
                                     Layout.fillWidth: true
                                     visible: !!root.conflictMap[bindingRow.modelData.id]
                                     text: "Shared shortcut · " + (root.conflictMap[bindingRow.modelData.id] || []).join(", ")
-                                    color: Color.urgent
-                                    font.pixelSize: Style.font.bodySmall
+                                    color: Commons.Color.urgent
+                                    font.pixelSize: Commons.Style.font.bodySmall
                                 }
                             }
                             MouseArea { id: rowMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.editRow(bindingRow.modelData) }
@@ -565,10 +587,10 @@ Item {
                         Label { anchors.centerIn: parent; visible: bindingList.count === 0; text: root.busy ? "Loading bindings…" : root.setupRequired ? "Set up the keybinding loader to get started" : "No matching bindings" }
                     }
                 }
-                Label { Layout.fillWidth: true; visible: !!root.error; text: root.error; color: Color.urgent }
+                Label { Layout.fillWidth: true; visible: !!root.error; text: root.error; color: Commons.Color.urgent }
                 RowLayout {
                     Layout.fillWidth: true
-                    Label { Layout.fillWidth: true; text: root.busy ? "Working…" : root.changeCount ? root.changeCount + " staged change(s) · not applied" : root.notice || "Changes stay here until you apply them."; color: root.changeCount ? Color.accent : root.secondaryText }
+                    Label { Layout.fillWidth: true; text: root.busy ? "Working…" : root.changeCount ? root.changeCount + " staged change(s) · not applied" : root.notice || "Changes stay here until you apply them."; color: root.changeCount ? Commons.Color.accent : root.secondaryText }
                     Action { text: "Undo import"; visible: !!root.importUndo; onClicked: root.undoImport() }
                     Action { text: "Set up keybindings…"; visible: root.setupRequired; onClicked: root.confirmAction = "setup" }
                     Action { text: root.changeCount ? "Discard / reload…" : "Reload"; onClicked: root.changeCount ? root.confirmAction = "discard" : root.load() }
@@ -579,15 +601,15 @@ Item {
             Rectangle {
                 anchors.fill: parent
                 visible: root.editing
-                color: Color.background
-                border.color: Color.popups.border
+                color: Commons.Color.background
+                border.color: Commons.Color.popups.border
                 border.width: 2
                 MouseArea { anchors.fill: parent }
                 ColumnLayout {
-                    anchors.fill: parent; anchors.margins: Style.space(24); spacing: Style.space(12)
+                    anchors.fill: parent; anchors.margins: Commons.Style.space(24); spacing: Commons.Style.space(12)
                     RowLayout {
                         Layout.fillWidth: true
-                        Label { Layout.fillWidth: true; text: root.editingRow ? "Edit binding" : "New binding"; font.pixelSize: Style.space(24); font.bold: true }
+                        Label { Layout.fillWidth: true; text: root.editingRow ? "Edit binding" : "New binding"; font.pixelSize: Commons.Style.space(24); font.bold: true }
                         Action { text: "Cancel"; onClicked: root.formDirty ? root.confirmAction = "cancelEdit" : root.editing = false }
                     }
                     Controls.ScrollView {
@@ -595,18 +617,19 @@ Item {
                         contentWidth: availableWidth
                         ColumnLayout {
                             width: parent.width
-                            spacing: Style.space(12)
+                            spacing: Commons.Style.space(12)
                             Label { text: "Shortcut" }
                             RowLayout {
                                 Layout.fillWidth: true
                                 Ui.TextField { id: shortcut; Layout.fillWidth: true; placeholderText: "SUPER + SHIFT + K"; onTextEdited: root.formDirty = true }
                                 Action { text: "Record shortcut"; onClicked: root.beginRecording() }
                             }
-                            Label { Layout.fillWidth: true; text: "Record a combination, or type XKB names such as Return, space, XF86AudioMute, or code:10. Compositor-reserved or inhibition-bypass shortcuts may still run while recording."; color: root.secondaryText; font.pixelSize: Style.font.bodySmall }
-                            Label { Layout.fillWidth: true; visible: !!root.recordingNotice; text: root.recordingNotice; color: Color.accent }
-                            Label { Layout.fillWidth: true; text: root.canResetSystemDefault ? "System default: " + root.editingRow.original.keys + " · " + root.editingRow.original.description : "No system default: this is a user-defined binding, or its default was not captured."; color: root.secondaryText; font.pixelSize: Style.font.bodySmall }
+                            Label { objectName: "shortcutName"; Layout.fillWidth: true; visible: !!shortcut.text; text: "Key name: " + Model.shortcutLabel(shortcut.text, root.keyNames, root.editedOptions.device); color: Commons.Color.accent }
+                            Label { Layout.fillWidth: true; text: "Record a combination, or type XKB names such as Return, space, XF86AudioMute, or code:10. Compositor-reserved or inhibition-bypass shortcuts may still run while recording."; color: root.secondaryText; font.pixelSize: Commons.Style.font.bodySmall }
+                            Label { Layout.fillWidth: true; visible: !!root.recordingNotice; text: root.recordingNotice; color: Commons.Color.accent }
+                            Label { Layout.fillWidth: true; text: root.canResetSystemDefault ? "System default: " + Model.shortcutLabel(root.editingRow.original.keys, root.keyNames, (root.editingRow.original.options || {}).device) + " · " + Model.label(root.editingRow.original) : "No system default: this is a user-defined binding, or its default was not captured."; color: root.secondaryText; font.pixelSize: Commons.Style.font.bodySmall }
                             Label { text: "Description" }
-                            Ui.TextField { id: description; objectName: "bindingDescription"; Layout.fillWidth: true; placeholderText: "Open terminal"; onTextEdited: root.formDirty = true }
+                            Ui.TextField { id: description; objectName: "bindingDescription"; Layout.fillWidth: true; placeholderText: root.editingRow ? root.editingRow.displayDescription : "Open terminal"; onTextEdited: root.formDirty = true }
                             RowLayout {
                                 Layout.fillWidth: true
                                 ColumnLayout {
@@ -633,7 +656,7 @@ Item {
                             Label { text: "Behavior" }
                             Flow {
                                 Layout.fillWidth: true
-                                spacing: Style.space(6)
+                                spacing: Commons.Style.space(6)
                                 Repeater {
                                     model: root.flagNames
                                     delegate: Action {
@@ -644,14 +667,14 @@ Item {
                                     }
                                 }
                             }
-                            Label { Layout.fillWidth: true; visible: root.previewConflicts.length > 0; text: "Shared shortcut with " + root.previewConflicts.join(", ") + ". You can still stage and apply it."; color: Color.urgent }
-                            Label { Layout.fillWidth: true; visible: !!root.editingRow; text: root.editingRow ? "Source: " + root.editingRow.source + (root.editingRow.line ? ":" + root.editingRow.line : "") : ""; color: root.secondaryText; font.pixelSize: Style.font.bodySmall }
-                            Label { Layout.fillWidth: true; visible: !!root.error; text: root.error; color: Color.urgent }
+                            Label { Layout.fillWidth: true; visible: root.previewConflicts.length > 0; text: "Shared shortcut with " + root.previewConflicts.join(", ") + ". You can still stage and apply it."; color: Commons.Color.urgent }
+                            Label { Layout.fillWidth: true; visible: !!root.editingRow; text: root.editingRow ? "Source: " + root.editingRow.source + (root.editingRow.line ? ":" + root.editingRow.line : "") : ""; color: root.secondaryText; font.pixelSize: Commons.Style.font.bodySmall }
+                            Label { Layout.fillWidth: true; visible: !!root.error; text: root.error; color: Commons.Color.urgent }
                         }
                     }
                     RowLayout {
                         Layout.fillWidth: true
-                        Action { text: "Delete…"; visible: !!root.editingRow && !root.editingRow.disabled; foreground: Color.urgent; onClicked: root.confirmAction = "delete" }
+                        Action { text: "Delete…"; visible: !!root.editingRow && !root.editingRow.disabled; foreground: Commons.Color.urgent; onClicked: root.confirmAction = "delete" }
                         Action { text: "Reset to system default…"; visible: root.canResetSystemDefault; enabled: !root.busy && !!root.editingRow && (root.editingRow.modified || root.formDirty); onClicked: root.requestSystemReset() }
                         Action { text: "Revert to user config"; visible: !!root.editingRow && !root.editingRow.custom && !root.canResetSystemDefault && root.editingRow.modified; onClicked: { root.draft = Model.restore(root.draft, root.editingRow); root.editing = false; root.formDirty = false; } }
                         Item { Layout.fillWidth: true }
@@ -665,17 +688,17 @@ Item {
                 host: root
             }
             Rectangle {
-                anchors.fill: parent; visible: !!root.confirmAction; color: Color.menu.scrim
+                anchors.fill: parent; visible: !!root.confirmAction; color: Commons.Color.menu.scrim
                 MouseArea { anchors.fill: parent }
                 Rectangle {
                     anchors.centerIn: parent
-                    width: Math.min(parent.width - Style.space(40), Style.space(520))
-                    height: confirmation.implicitHeight + Style.space(40)
-                    color: Color.background; border.color: Color.accent; border.width: 2
+                    width: Math.min(parent.width - Commons.Style.space(40), Commons.Style.space(520))
+                    height: confirmation.implicitHeight + Commons.Style.space(40)
+                    color: Commons.Color.background; border.color: Commons.Color.accent; border.width: 2
                     ColumnLayout {
                         id: confirmation
                         anchors.left: parent.left; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                        anchors.margins: Style.space(20); spacing: Style.space(18)
+                        anchors.margins: Commons.Style.space(20); spacing: Commons.Style.space(18)
                         Label { Layout.fillWidth: true; font.bold: true; text: root.confirmAction === "transferDirty" ? "Stage or discard the open form?" : root.confirmAction === "setup" ? (root.busy ? "Setting up keybindings…" : "Set up keybindings?") : root.confirmAction === "systemReset" ? "Reset to system default?" : root.confirmAction === "delete" ? "Delete this binding?" : root.confirmAction === "orphans" ? "Remove stale overrides?" : "Discard unsaved changes?" }
                         Label {
                             Layout.fillWidth: true
@@ -686,12 +709,12 @@ Item {
                                 : root.confirmAction === "orphans" ? "Only overrides whose original binding is missing will be removed. This is staged until Apply."
                                 : "Your unsaved edits will be discarded. Applied bindings are not changed."
                         }
-                        Label { Layout.fillWidth: true; visible: root.confirmAction === "setup" && !!root.error; text: root.error; color: Color.urgent }
+                        Label { Layout.fillWidth: true; visible: root.confirmAction === "setup" && !!root.error; text: root.error; color: Commons.Color.urgent }
                         RowLayout {
                             Item { Layout.fillWidth: true }
                             Action { id: setupCancel; text: root.confirmAction === "setup" ? "Not now" : "Keep editing"; onClicked: root.confirmAction = "" }
                             Action { visible: root.confirmAction === "transferDirty"; text: "Stage form"; onClicked: { root.stage(); if (!root.editing) { root.confirmAction = ""; root.openTransfer(root.pendingTransfer); } } }
-                            Action { objectName: "confirmActionButton"; text: root.confirmAction === "transferDirty" ? "Discard form" : "Confirm"; foreground: root.confirmAction === "setup" ? Color.accent : Color.urgent; onClicked: root.confirm() }
+                            Action { objectName: "confirmActionButton"; text: root.confirmAction === "transferDirty" ? "Discard form" : "Confirm"; foreground: root.confirmAction === "setup" ? Commons.Color.accent : Commons.Color.urgent; onClicked: root.confirm() }
                         }
                     }
                 }
@@ -712,21 +735,21 @@ Item {
                     event.accepted = true;
                     if (shortcutInhibitor.active) root.applyRecordingState(Recorder.release(root.recordingState, event));
                 }
-                Rectangle { anchors.fill: parent; color: Color.menu.scrim }
+                Rectangle { anchors.fill: parent; color: Commons.Color.menu.scrim }
                 MouseArea { anchors.fill: parent }
                 Rectangle {
                     anchors.centerIn: parent
-                    width: Math.min(parent.width - Style.space(40), Style.space(620))
-                    height: recordContent.implicitHeight + Style.space(44)
-                    color: Color.background; border.color: Color.accent; border.width: 2
+                    width: Math.min(parent.width - Commons.Style.space(40), Commons.Style.space(620))
+                    height: recordContent.implicitHeight + Commons.Style.space(44)
+                    color: Commons.Color.background; border.color: Commons.Color.accent; border.width: 2
                     ColumnLayout {
                         id: recordContent
                         anchors.left: parent.left; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                        anchors.margins: Style.space(22); spacing: Style.space(16)
-                        Label { Layout.fillWidth: true; font.pixelSize: Style.space(22); font.bold: true; text: root.recordingState.phase === "arming" ? "Preparing recorder…" : root.recordingState.phase === "releasing" ? "Release all keys" : "Press your shortcut" }
-                        Label { Layout.fillWidth: true; color: Color.accent; font.pixelSize: Style.space(20); text: root.recordingState.candidate || root.recordingState.hint || "Modifiers + key" }
+                        anchors.margins: Commons.Style.space(22); spacing: Commons.Style.space(16)
+                        Label { Layout.fillWidth: true; font.pixelSize: Commons.Style.space(22); font.bold: true; text: root.recordingState.phase === "arming" ? "Preparing recorder…" : root.recordingState.phase === "releasing" ? "Release all keys" : "Press your shortcut" }
+                        Label { Layout.fillWidth: true; color: Commons.Color.accent; font.pixelSize: Commons.Style.space(20); text: root.recordingState.candidate || root.recordingState.hint ? Model.shortcutLabel(root.recordingState.candidate || root.recordingState.hint, root.keyNames, root.editedOptions.device) : "Modifiers + key" }
                         Label { Layout.fillWidth: true; text: root.recordingState.phase === "arming" ? "Waiting for the compositor to inhibit ordinary shortcuts. Do not press the shortcut yet." : "Press and release one combination. Bare Escape cancels; modified Escape can be recorded. Reserved/bypass shortcuts may still run. Nothing is saved automatically."; color: root.secondaryText }
-                        Label { Layout.fillWidth: true; visible: root.recordingState.cancelled; text: root.recordingState.error || "Cancelling after all keys are released."; color: Color.urgent }
+                        Label { Layout.fillWidth: true; visible: root.recordingState.cancelled; text: root.recordingState.error || "Cancelling after all keys are released."; color: Commons.Color.urgent }
                         Action { text: "Cancel recording"; onClicked: root.cancelRecording() }
                     }
                 }

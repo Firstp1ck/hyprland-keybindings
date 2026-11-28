@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory(prefix="keymap-process-") as tmp:
     root = Path(tmp)
     for name in ("Commons", "Ui"):
-        (root / name).symlink_to(Path("/usr/share/omarchy/shell") / name)
+        (root / name).symlink_to((Path("/usr/share/omarchy/shell") if Path("/usr/share/omarchy/shell").is_dir() else ROOT) / name)
     plugin = root / "plugin"; plugin.mkdir()
     for name in ("Keybindings.qml", "MapTransfer.qml", "Model.js", "Recorder.js"):
         shutil.copy2(ROOT / name, plugin / name)
