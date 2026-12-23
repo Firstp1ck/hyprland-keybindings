@@ -42,7 +42,7 @@ chmod +x hyprland-keybindings.AppImage
 ./hyprland-keybindings.AppImage
 ```
 
-The AppImage shows a setup prompt on first launch, including when opened from Waybar or an application launcher. Press **Confirm** to install the editor, back up and update `hyprland.lua`, and reload Hyprland. The editor opens after setup verifies that the effective shortcuts stayed the same. **Not now** closes setup before any changes are made.
+Starting with v0.4.1, the AppImage shows a setup prompt on first launch, including when opened from Waybar or an application launcher. Press **Confirm** to install the editor, back up and update `hyprland.lua`, and reload Hyprland. The editor opens after setup verifies that the effective shortcuts stayed the same. **Not now** closes setup before any changes are made.
 
 After setup, open **Keybinding editor** from your application launcher or run the AppImage again. The explicit `install` command is still available and is required by the v0.4.0 AppImage. If FUSE is unavailable, add `--appimage-extract-and-run` before the editor command.
 

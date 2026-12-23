@@ -1,6 +1,6 @@
 # Development and verification
 
-## Standalone host in 0.4.0
+## Standalone host
 
 `shell.qml` hosts the same `Keybindings.qml` as the Omarchy plugin and selects `hostMode: "standalone"`. This property selects the installer mode and header only. The shared panel still owns draft/recording/transfer behavior. Omarchy resolves `qs.Commons` and `qs.Ui` from its shell root. The standalone root supplies those modules locally, using only Qt Quick Controls. Imports are explicitly qualified to avoid ambiguity with Qt's own types.
 
@@ -182,7 +182,7 @@ Historical version 0.2.1 installation evidence covered 211 live bindings and pre
 
 On x86-64 Linux, run `bash packaging/build-appimage.sh dist`. The build needs Bash, Python 3, curl, tar, and standard Unix tools. It verifies the downloaded build tool and AppImage runtime and packages the same payload as the standalone source installer. Keep the runtime binary, source revision, and checksums in sync when updating the pinned runtime.
 
-Run `python3 tests/appimage_smoke.py dist/hyprland-keybindings-0.4.0-x86_64.AppImage` against the built file. The test runs the real installer and Lua bridge with isolated Hyprland and Quickshell fixtures. It checks first-run preflight, cancellation, repeat launch, rollback and retry, handoff to the installed editor, and the explicit lifecycle commands across separate AppImage invocations.
+Run `python3 tests/appimage_smoke.py dist/hyprland-keybindings-0.4.1-x86_64.AppImage` against the built file. The test runs the real installer and Lua bridge with isolated Hyprland and Quickshell fixtures. It checks first-run preflight, cancellation, repeat launch, rollback and retry, handoff to the installed editor, and the explicit lifecycle commands across separate AppImage invocations.
 
 After the release checks pass, commit the release tree and tag the version in `manifest.json`. Push the commit and tag, then create a GitHub release draft using the matching changelog section. Attach the `.AppImage`, its `.sha256` file, and the AppImage runtime sources archive. Check the uploaded asset names and digest before publishing. Download the published AppImage and checksum again and verify them.
 

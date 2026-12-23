@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1
+
+- Open the standalone AppImage to start setup. Press **Confirm** to back up and update `hyprland.lua` and reload Hyprland. The editor opens after setup verifies that your shortcuts stayed the same.
+- Choose **Not now** to close setup without touching `hyprland.lua`. If the reload fails, the installer attempts to restore and reload your original configuration.
+- For an existing standalone installation, run the new AppImage with `update` to replace the installed copy and keep your saved shortcuts.
+
 ## 0.4.0
 
 - Run the editor on Lua-based Hyprland with Quickshell, or open it as an Omarchy plugin.
