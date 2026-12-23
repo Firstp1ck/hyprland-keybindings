@@ -17,23 +17,28 @@ The sections below retain earlier release evidence. Their test counts and Omarch
 
 ## Scope
 
-Native Omarchy shell panel, plugin ID `firstpick.keybindings`. The implementation targets the installed Omarchy 4 / Hyprland 0.56.2 Lua APIs. It has no downloaded dependencies, daemon, network service, or command-preview execution.
+Shared Quickshell panel that runs as a standalone Hyprland application or as an Omarchy shell plugin (plugin ID `firstpick.keybindings`). Standalone mode is tested on EndeavourOS with Hyprland 0.57.2 and Quickshell 0.3.2; Omarchy mode originally targeted Omarchy 4 and Hyprland 0.56.2 Lua APIs. Neither is an established minimum version. It has no downloaded dependencies, daemon, network service, or command-preview execution.
 
 ## Files and contracts
 
-| File | Responsibility |
-| --- | --- |
-| `manifest.json` | One authoritative root manifest, compatible with catalog Git installation |
-| `Keybindings.qml` | Native themed panel, edit form, staging, confirmation dialogs, backend transport |
-| `Model.js` | Immutable edits, system-default reset, inferred categories, sorting, search, advisory conflicts |
-| `MapTransfer.qml` | Local file selection, map review, resolutions, Replace consent and export confirmation |
-| `keymap.py` | Pure versioned map validation, portable action matching and Merge/Replace planning |
-| `Recorder.js` | Key translation and recording states, modifier/repeat handling, release draining and cancellation |
-| `bridge.lua` | Capture normal binding registration, retain callbacks, rebuild changed chord groups, export catalog |
-| `backend.py` | Strict data validation, quoted Lua generation, locking, revision checks, backups, atomic writes and reload/rollback |
-| `install.py` | Read-only startup status, consented loader setup, copied installation, symlink preservation, backups, no-shortcut-change check, detach |
-| `update.py` | Draft-aware, backed-up copied-plugin updates; refuses Git-managed installations |
-| `preview.png` | Root marketplace preview, copied from the existing screenshot |
+| File | Host | Responsibility |
+| --- | --- | --- |
+| `shell.qml` | Standalone | Standalone Quickshell root hosting `Keybindings.qml` with `hostMode: "standalone"` and IPC `toggle`/`close` |
+| `launch.py` | Standalone | Opens, toggles, or closes only this editor's Quickshell instance without touching other shells |
+| `Commons/*`, `Ui/*` | Standalone | Local Qt Quick Controls replacements for Omarchy's `qs.Commons` and `qs.Ui` modules |
+| `manifest.json` | Omarchy | One authoritative root manifest, compatible with catalog Git installation |
+| `preview.png` | Omarchy | Root marketplace preview, copied from the existing screenshot |
+| `Keybindings.qml` | Both | Themed panel, edit form, staging, confirmation dialogs, backend transport |
+| `Model.js` | Both | Immutable edits, system-default reset, inferred categories, sorting, search, advisory conflicts |
+| `MapTransfer.qml` | Both | Local file selection, map review, resolutions, Replace consent and export confirmation |
+| `keymap.py` | Both | Pure versioned map validation, portable action matching and Merge/Replace planning |
+| `Recorder.js` | Both | Key translation and recording states, modifier/repeat handling, release draining and cancellation |
+| `bridge.lua` | Both | Capture normal binding registration, retain callbacks, rebuild changed chord groups, export catalog |
+| `backend.py` | Both | Strict data validation, quoted Lua generation, locking, revision checks, backups, atomic writes and reload/rollback |
+| `install.py` | Both | Read-only startup status, consented loader setup, copied installation, symlink preservation, backups, no-shortcut-change check, detach |
+| `update.py` | Both | Draft-aware, backed-up standalone and copied-plugin updates; refuses Git-managed installations |
+
+The loader contract, catalog snapshot, binding IDs, submap handling, shortcut recording, `backend.py` JSON protocol, `overrides.lua` format, save transaction, and keymap transfer contract below apply to both hosts. Only `system_default` provenance and **Reset to system default** are specific to Omarchy's `default/hypr/` directory.
 
 The installer places capture and apply blocks around normal configuration loading in `hyprland.lua`. The capture hook wraps `hl.bind`, `hl.unbind`, `hl.define_submap`, and `hl.dsp.exec_cmd`. Calls still reach the original APIs during loading. Finish restores those APIs before applying overrides. An interrupted load has a cleanup hook for the next reload.
 
@@ -67,7 +72,7 @@ Conflicts do not enter this rejection path. The UI marks overlapping named chord
 
 ## Keymap transfer contract
 
-Portable maps use a separate format, `omarchy-keybindings-map` version 1. The envelope contains `format`, `version`, `name`, `producer`, `overrides`, and `additions`. Producer has `app: "firstpick.keybindings"` and an app version string. See the validated [example map](tests/fixtures/example-v1.keymap.json).
+Both hosts share the same portable map format, `omarchy-keybindings-map` version 1. The envelope contains `format`, `version`, `name`, `producer`, `overrides`, and `additions`. Producer has `app: "firstpick.keybindings"` and an app version string. See the validated [example map](tests/fixtures/example-v1.keymap.json).
 
 Each override contains `target` and `patch`. The patch reuses the existing state validators. The target contains `kind`, `path`, `occurrence`, `keys`, `submap`, `description`, `options`, `action`, and `command`. Source kind is `omarchy`, `config`, or `unknown`; paths are relative to the corresponding source root, or empty for unknown sources. Action is `command` with its original command text, or `opaque` with a null command. Additions reuse the existing fields with document-local IDs. Custom commands and descriptions remain unredacted and can contain private data.
 
@@ -102,7 +107,7 @@ The transfer tests use temporary data and mock desktop commands. They cover form
 
 ## Checks
 
-Requires Python 3, Node, Lua/luac, and Omarchy's manifest validator. No test installs packages.
+Requires Python 3, Node, and Lua/`luac`. When Omarchy's CLI tools are installed, `tests/run.py` also runs the manifest validator and catalog CLI smoke test; otherwise it skips them explicitly. No test installs packages.
 
 ```sh
 python3 tests/run.py
@@ -141,6 +146,8 @@ python3 tests/live_roundtrip.py --confirm-no-shortcut-changes
 This test writes backups and reloads Hyprland twice. Do not run it as a routine unit test.
 
 ## Installation and update notes
+
+Both hosts share locking, symlink preservation, backup locations under `~/.local/state/omarchy-keybindings/`, shortcut-signature verification, detach rollback, and copied updates through `update.py`. Standalone installs to `quickshell/keybindings-editor/`, wraps the whole `hyprland.lua` file, and asks its own instance to close via `launch.py --close` during updates without restarting other shells. Omarchy-specific notes below describe the plugin directory, `install.py setup`, the first-open prompt, and `omarchy` CLI commands.
 
 The repository and the installed runtime now share the same root layout. The existing loader path `omarchy/plugins/firstpick.keybindings/bridge.lua` is unchanged, so copied installations do not need rewritten loader blocks or a saved-state migration. `RUNTIME_FILES` and `INSTALL_FILES` define the copied payload; source tests, Git internals, and local reports are never copied by the archive installer or updater. The MIT notice travels with copied installations.
 

@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import install as installer
 
-URL = "https://github.com/Firstp1ck/omarchy-keybindings"
+URL = "https://github.com/Firstp1ck/hyprland-keybindings"
 SCRIPTS = {name: Path(shutil.which("omarchy-plugin-" + name) or "")
            for name in ("add", "update", "remove", "validate")}
 assert all(p.is_file() for p in SCRIPTS.values()), "Installed Omarchy plugin CLI scripts are required"
