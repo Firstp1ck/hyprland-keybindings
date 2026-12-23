@@ -22,7 +22,11 @@ assert sys.dont_write_bytecode, "Panel commands must disable bytecode writes"
 action = sys.argv[1]
 with (root / "calls").open("a") as log: log.write(action + "\\n")
 if action == "status":
-    print(json.dumps({"ok": True, "setupRequired": not (root / "ready").exists()}))
+    if "--first-run" in sys.argv:
+        assert sys.argv[2:] == ["--mode", "standalone", "--first-run"]
+        print(json.dumps({"ok": True, "setupRequired": True}))
+    else:
+        print(json.dumps({"ok": True, "setupRequired": not (root / "ready").exists()}))
 elif action == "setup":
     calls = (root / "calls").read_text().splitlines().count("setup")
     time.sleep(0.15)
@@ -36,6 +40,9 @@ elif action == "setup":
     else:
         (root / "ready").write_text("ready")
         print(json.dumps(result))
+elif action == "install":
+    assert sys.argv[2:] == ["--mode", "standalone"]
+    print(json.dumps({"ok": True, "mode": "install", "shortcuts_unchanged": True, "backup": "fixture-backup"}))
 else: raise SystemExit("Unexpected installer action")
 ''')
     (plugin / "backend.py").write_text('''import json, pathlib, sys
@@ -127,3 +134,36 @@ ShellRoot {
     assert (plugin / "calls").read_text().splitlines() == ["status", "setup", "setup", "setup", "list", "status", "list"]
     assert not (plugin / "__pycache__").exists(), "Status/setup wrote into the watched plugin directory"
     print("Verified: cancel has no setup side effect; Confirm is single-flight; errors remain visible; success loads bindings; existing installs skip setup.")
+
+    panel = plugin / "Keybindings.qml"
+    panel.write_text(panel.read_text().replace("visible: root.opened", "visible: false"))
+    shell = (ROOT / "shell.qml").read_text().replace("import Quickshell.Io", 'import Quickshell.Io\nimport "plugin"')
+    shell = shell.replace('Component.onCompleted: editor.open("")', '''
+    Component.onCompleted: editor.open("")
+    Timer {
+        interval: 50; running: true; repeat: true
+        onTriggered: {
+            if (editor.busy) return;
+            if (!editor.firstRun || !editor.setupRequired || editor.confirmAction !== "setup" || editor.error) {
+                console.error("APPIMAGE_FIRST_RUN_NOT_READY " + editor.error);
+                Qt.exit(1);
+                return;
+            }
+            stop();
+            if (Quickshell.env("FIXTURE_CANCEL_SETUP") === "1") editor.cancelConfirmation();
+            else editor.confirm();
+        }
+    }
+''')
+    (path / "shell.qml").write_text(shell)
+    (plugin / "calls").write_text("")
+    for cancel, expected in (("1", 0), ("0", 42)):
+        result = subprocess.run(["qs", "-p", str(path / "shell.qml"), "--no-color"], env={
+            **os.environ, "QT_QPA_PLATFORM": "wayland", "QT_QUICK_BACKEND": "software",
+            "KEYBINDINGS_FIRST_RUN": "1", "FIXTURE_CANCEL_SETUP": cancel,
+        }, capture_output=True, text=True, timeout=10)
+        output = result.stdout + result.stderr
+        print(output)
+        assert result.returncode == expected and not any(word in output for word in bad), "AppImage setup QML smoke failed"
+    assert (plugin / "calls").read_text().splitlines() == ["status", "status", "install"]
+    print("Verified: bundled shell exits cleanly on cancel and requests installed-editor handoff after successful setup.")

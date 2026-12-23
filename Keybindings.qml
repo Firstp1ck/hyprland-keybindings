@@ -15,6 +15,8 @@ Item {
     property var shell: null
     property var manifest: null
     property string hostMode: "omarchy"
+    property bool firstRun: false
+    signal firstRunInstalled()
     property string omarchyPath: Quickshell.env("OMARCHY_PATH")
     property bool opened: false
     property bool busy: false
@@ -116,8 +118,10 @@ Item {
         backend.stdinEnabled = !!data;
         var script = action === "status" || action === "setup" ? installerPath : backendPath;
         // Status/setup must not create bytecode in the watched plugin directory.
-        backend.command = ["python3", "-B", decodeURIComponent(script), action];
+        var installerAction = firstRun && action === "setup" ? "install" : action;
+        backend.command = ["python3", "-B", decodeURIComponent(script), installerAction];
         if (script === installerPath) backend.command = backend.command.concat(["--mode", hostMode]);
+        if (firstRun && action === "status") backend.command = backend.command.concat(["--first-run"]);
         backend.running = true;
     }
     function load() { importUndo = null; request("status", null); }
@@ -193,8 +197,12 @@ Item {
                 return;
             }
             if (requestAction === "setup") {
-                if (result.mode !== "setup" || result.shortcuts_unchanged !== true || !result.backup)
+                if (result.mode !== (firstRun ? "install" : "setup") || result.shortcuts_unchanged !== true || !result.backup)
                     throw new Error("Setup did not return a verified result");
+                if (firstRun) {
+                    firstRunInstalled();
+                    return;
+                }
                 setupRequired = false;
                 confirmAction = "";
                 setupNotice = "Setup complete. Backup: " + result.backup;
@@ -310,6 +318,11 @@ Item {
     function toggleFlag(key) {
         var next = Model.clone(editedOptions);
         next[key] = !next[key]; editedOptions = next; formDirty = true;
+    }
+    function cancelConfirmation() {
+        if (busy) return;
+        if (firstRun && confirmAction === "setup") dismiss();
+        else confirmAction = "";
     }
     function confirm() {
         if (busy) return;
@@ -441,7 +454,7 @@ Item {
             MouseArea { anchors.fill: parent }
             Keys.onEscapePressed: {
                 if (root.recording) root.cancelRecording();
-                else if (root.confirmAction) { if (!root.busy) root.confirmAction = ""; }
+                else if (root.confirmAction) root.cancelConfirmation();
                 else if (mapTransfer.visible) mapTransfer.cancel();
                 else if (root.editing) {
                     if (root.formDirty) root.confirmAction = "cancelEdit";
@@ -703,7 +716,8 @@ Item {
                         Label {
                             Layout.fillWidth: true
                             text: root.confirmAction === "transferDirty" ? "Stage the form before opening the map dialog, discard only the form, or keep editing. Existing staged changes are preserved."
-                                : root.confirmAction === "setup" ? "One-time setup backs up and updates hyprland.lua, adds a launcher entry, and reloads Hyprland. It checks that your keybindings stay unchanged."
+                                : root.confirmAction === "setup" ? (root.firstRun ? "Setup installs the editor, backs up and updates hyprland.lua, adds a launcher entry, and reloads Hyprland. It checks that your keybindings stay unchanged."
+                                    : "One-time setup backs up and updates hyprland.lua, adds a launcher entry, and reloads Hyprland. It checks that your keybindings stay unchanged.")
                                 : root.confirmAction === "systemReset" ? "Restore this binding's default shortcut, original action, behavior, and category. Other bindings are untouched. This stays staged until Apply."
                                 : root.confirmAction === "delete" ? "This stages the deletion. Inherited bindings can be restored, and nothing changes until Apply."
                                 : root.confirmAction === "orphans" ? "Only overrides whose original binding is missing will be removed. This is staged until Apply."
@@ -712,7 +726,7 @@ Item {
                         Label { Layout.fillWidth: true; visible: root.confirmAction === "setup" && !!root.error; text: root.error; color: Commons.Color.urgent }
                         RowLayout {
                             Item { Layout.fillWidth: true }
-                            Action { id: setupCancel; text: root.confirmAction === "setup" ? "Not now" : "Keep editing"; onClicked: root.confirmAction = "" }
+                            Action { id: setupCancel; text: root.confirmAction === "setup" ? "Not now" : "Keep editing"; onClicked: root.cancelConfirmation() }
                             Action { visible: root.confirmAction === "transferDirty"; text: "Stage form"; onClicked: { root.stage(); if (!root.editing) { root.confirmAction = ""; root.openTransfer(root.pendingTransfer); } } }
                             Action { objectName: "confirmActionButton"; text: root.confirmAction === "transferDirty" ? "Discard form" : "Confirm"; foreground: root.confirmAction === "setup" ? Commons.Color.accent : Commons.Color.urgent; onClicked: root.confirm() }
                         }

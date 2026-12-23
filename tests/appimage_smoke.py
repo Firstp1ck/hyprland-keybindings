@@ -19,6 +19,7 @@ with tempfile.TemporaryDirectory(prefix="keybindings-appimage-") as temp:
     installed = config / "quickshell/keybindings-editor"
     main.parent.mkdir(parents=True)
     main.write_text(CONFIG)
+    (root / "original.lua").write_text(CONFIG)
     tools.mkdir()
     (root / "runtime").mkdir(mode=0o700)
     (root / "reload.lua").write_text('''
@@ -37,18 +38,67 @@ output:close()
 
     (tools / "hyprctl").write_text('''#!/bin/sh
 case "$*" in
-    reload) lua "$HOME/reload.lua" && printf 'ok\\n' ;;
+    reload)
+        printf 'reload\\n' >> "$HOME/reloads"
+        if [ -f "$HOME/fail-next-reload" ]; then
+            rm "$HOME/fail-next-reload"
+            if [ ! -f "$XDG_CONFIG_HOME/quickshell/keybindings-editor/launch.py" ] ||
+                ! "$FIXTURE_APPIMAGE" --appimage-extract-and-run open || [ -e "$HOME/launches" ]; then
+                echo 'Fixture repeat launch started an editor during setup' >&2
+                exit 2
+            fi
+            echo 'Fixture reload failure' >&2
+            exit 1
+        fi
+        lua "$HOME/reload.lua" && printf 'ok\\n'
+        ;;
     '-j binds') cat "$HOME/binds.json" ;;
     '-j layers') printf '{}\\n' ;;
-    configerrors) ;;
+    configerrors)
+        if [ -f "$HOME/session-unavailable" ]; then
+            echo 'Fixture Hyprland session unavailable' >&2
+            exit 1
+        fi
+        ;;
     *) exit 2 ;;
 esac
 ''')
     (tools / "qs").write_text('''#!/bin/sh
+set -eu
 path="$XDG_CONFIG_HOME/quickshell/keybindings-editor/shell.qml"
+if [ "${KEYBINDINGS_FIRST_RUN:-}" = 1 ]; then
+    [ "$#" -eq 3 ] && [ "$1" = -p ] && [ "$2" != "$path" ] && [ "$3" = --no-duplicate ] || exit 2
+    installer="${2%/*}/install.py"
+    python3 -B "$installer" status --mode standalone --first-run
+    if [ -f "$HOME/confirm-setup" ]; then
+        if failure=$(python3 -B "$installer" install --mode standalone 2>&1); then exit 2; fi
+        printf '%s\\n' "$failure"
+        case "$failure" in *'Fixture reload failure'*) ;; *) exit 2 ;; esac
+        cmp "$HOME/original.lua" "$XDG_CONFIG_HOME/hypr/hyprland.lua"
+        [ ! -e "$XDG_DATA_HOME/applications/omarchy-keybindings.desktop" ]
+        python3 -B "$installer" install --mode standalone
+        exit 42
+    fi
+    if [ -f "$HOME/repeat-while-prompting" ]; then
+        rm "$HOME/repeat-while-prompting"
+        duplicate=$("$FIXTURE_APPIMAGE" --appimage-extract-and-run)
+        [ -z "$duplicate" ] || exit 2
+        case "$APPDIR" in "$TMPDIR"/appimage_extracted_*) ;; *) exit 2 ;; esac
+        # Simulate a runtime that removes the shared payload when the second launch exits.
+        rm -f "$APPDIR/usr/share/hyprland-keybindings/install.py"
+        [ -f "$installer" ] || exit 2
+    fi
+    exit 0
+fi
 case "$*" in
-    "ipc -p $path show") echo 'No running instances' >&2; exit 1 ;;
-    "-p $path --no-duplicate --daemonize") printf '%s\\n' "$path" >> "$HOME/launches" ;;
+    "ipc -p $path show")
+        if [ ! -f "$HOME/editor-running" ]; then echo 'No running instances' >&2; exit 1; fi
+        ;;
+    "ipc -p $path call editor toggle") rm "$HOME/editor-running" ;;
+    "-p $path --no-duplicate --daemonize")
+        printf '%s\\n' "$path" >> "$HOME/launches"
+        touch "$HOME/editor-running"
+        ;;
     *) exit 2 ;;
 esac
 ''')
@@ -57,6 +107,7 @@ esac
 
     environment = {
         "HOME": str(root),
+        "FIXTURE_APPIMAGE": str(IMAGE),
         "PATH": str(tools) + os.pathsep + os.defpath,
         "XDG_CONFIG_HOME": str(config),
         "XDG_DATA_HOME": str(root / "data"),
@@ -74,11 +125,28 @@ esac
         return run(str(IMAGE), "--appimage-extract-and-run", *args, expected=expected)
 
     assert "Usage:" in app("--help")
-    assert "with install" in app(expected=1)
+    run("hyprctl", "reload")
+    reloads_before_setup = (root / "reloads").read_bytes()
+    (root / "repeat-while-prompting").touch()
+    assert json.loads(app())["setupRequired"] is True
+    (root / "session-unavailable").touch()
+    assert "Fixture Hyprland session unavailable" in app("open", expected=1)
+    (root / "session-unavailable").unlink()
     assert main.read_text() == CONFIG
     assert not installed.exists()
-    run("hyprctl", "reload")
-    assert json.loads(app("install"))["shortcuts_unchanged"]
+    assert not any((root / directory).exists() for directory in ("state", "data", "launches"))
+    assert not (config / "hypr/keybindings-editor").exists()
+    assert not list(root.glob("keybindings-setup-*"))
+    assert (root / "reloads").read_bytes() == reloads_before_setup
+
+    (root / "confirm-setup").touch()
+    (root / "fail-next-reload").touch()
+    setup = app("open")
+    assert "Original configuration restored and reloaded." in setup
+    assert '"shortcuts_unchanged": true' in setup
+    assert (root / "reloads").read_bytes() == reloads_before_setup + b"reload\n" * 3
+    assert (root / "launches").read_text().splitlines() == [str(installed / "shell.qml")]
+    assert not list(root.glob("keybindings-setup-*"))
     assert (installed / "bridge.lua").is_file()
     settings = (config / "hypr/keybindings-editor/overrides.lua").read_bytes()
     run("hyprctl", "reload")
@@ -86,6 +154,7 @@ esac
     assert [row["keys"] for row in catalog["rows"]] == ["SUPER + K"]
     app()
     assert (root / "launches").read_text().splitlines() == [str(installed / "shell.qml")]
+    assert not (root / "editor-running").exists()
     (installed / "Model.js").write_text("// previous packaged version\n")
     assert json.loads(app("update"))["saved_state_unchanged"]
     assert (installed / "Model.js").read_text() != "// previous packaged version\n"
@@ -93,5 +162,6 @@ esac
     assert main.read_text() == CONFIG
     assert not (root / "data/applications/omarchy-keybindings.desktop").exists()
     assert (config / "hypr/keybindings-editor/overrides.lua").read_bytes() == settings
+    assert json.loads(app("install"))["shortcuts_unchanged"]
 
-print("AppImage install, reload, launch, update, and detach passed")
+print("AppImage first-open preflight, cancel, repeat launch, rollback, handoff, install, update, and detach passed")

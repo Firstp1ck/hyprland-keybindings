@@ -6,6 +6,9 @@ ShellRoot {
     Keybindings {
         id: editor
         hostMode: "standalone"
+        firstRun: Quickshell.env("KEYBINDINGS_FIRST_RUN") === "1"
+        // launch.py opens the canonical installed editor after this bundle exits.
+        onFirstRunInstalled: Qt.exit(42)
         onOpenedChanged: if (!opened) Qt.quit()
     }
     IpcHandler {

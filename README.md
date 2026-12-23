@@ -35,14 +35,16 @@ The installer and editor run as unsandboxed code with your user permissions. Rev
 
 ### Install from the AppImage
 
-Download the Linux x86-64 AppImage from [Releases](https://github.com/Firstp1ck/hyprland-keybindings/releases/latest). It includes the editor and installer and uses the system packages listed above.
+Download the Linux x86-64 AppImage from [Releases](https://github.com/Firstp1ck/hyprland-keybindings/releases/latest). It includes the editor and installer and uses the system packages listed above. Save it as `hyprland-keybindings.AppImage` for these commands.
 
 ```sh
-chmod +x hyprland-keybindings-0.4.0-x86_64.AppImage
-./hyprland-keybindings-0.4.0-x86_64.AppImage install
+chmod +x hyprland-keybindings.AppImage
+./hyprland-keybindings.AppImage
 ```
 
-Open **Keybinding editor** from your application launcher or run the AppImage again without arguments. If FUSE is unavailable, pass `--appimage-extract-and-run` before the editor command.
+The AppImage shows a setup prompt on first launch, including when opened from Waybar or an application launcher. Press **Confirm** to install the editor, back up and update `hyprland.lua`, and reload Hyprland. The editor opens after setup verifies that the effective shortcuts stayed the same. **Not now** closes setup before any changes are made.
+
+After setup, open **Keybinding editor** from your application launcher or run the AppImage again. The explicit `install` command is still available and is required by the v0.4.0 AppImage. If FUSE is unavailable, add `--appimage-extract-and-run` before the editor command.
 
 ### Install from source
 

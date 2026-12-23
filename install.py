@@ -223,14 +223,11 @@ def install(setup_only=False, mode="omarchy"):
         _install(setup_only, mode)
 
 
-def _install(setup_only, mode="omarchy"):
-    config, state, data = paths()
-    logical_main = config / "hypr/hyprland.lua"
-    main = config_target(logical_main)
-    shell = config / "omarchy/shell.json"
+def prepare_install(setup_only, mode):
+    config, _, data = paths()
+    main = config_target(config / "hypr/hyprland.lua")
     destination = destination_path(mode)
     managed = config / "hypr/keybindings-editor"
-    catalog_dir = state / "omarchy-keybindings"
     launcher = data / "applications/omarchy-keybindings.desktop"
     commands = ("python3", "lua", "luac", "hyprctl", "qs")
     if mode == "omarchy": commands += ("omarchy", "omarchy-shell")
@@ -238,6 +235,8 @@ def _install(setup_only, mode="omarchy"):
         if not shutil.which(command): raise backend.EditorError(f"Required command not installed: {command}")
     if destination.is_symlink() or launcher.exists() or launcher.is_symlink():
         raise backend.EditorError("Plugin symlink or launcher already exists. Refusing to overwrite it.")
+    if managed.is_symlink():
+        raise backend.EditorError("Managed settings directory must not be a symlink.")
     source_files = payload(ROOT)
     if destination.exists() and not setup_only:
         if (destination / ".git").exists():
@@ -251,6 +250,18 @@ def _install(setup_only, mode="omarchy"):
     patched = add_hooks(original.decode(), mode).encode()
     if backend.run(["hyprctl", "configerrors"]): raise backend.EditorError("Fix existing Hyprland configuration errors first.")
     before = live_binds()
+    return main, original, patched, source_files, before
+
+
+def _install(setup_only, mode="omarchy"):
+    main, original, patched, source_files, before = prepare_install(setup_only, mode)
+    config, state, data = paths()
+    logical_main = config / "hypr/hyprland.lua"
+    shell = config / "omarchy/shell.json"
+    destination = destination_path(mode)
+    managed = config / "hypr/keybindings-editor"
+    catalog_dir = state / "omarchy-keybindings"
+    launcher = data / "applications/omarchy-keybindings.desktop"
     stamp = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:8]
     backup = catalog_dir / "install-backups" / stamp
     backup.mkdir(parents=True, mode=0o700)
@@ -361,11 +372,17 @@ def main():
     parser.add_argument("action", choices=["install", "status", "setup", "uninstall"],
                         help="install a copy, check setup without changes, set up an installed plugin, or detach its loader")
     parser.add_argument("--mode", choices=["auto", "omarchy", "standalone"], default="auto")
+    parser.add_argument("--first-run", action="store_true", help="check whether the bundled standalone editor can install")
     args = parser.parse_args()
+    if args.first_run and (args.action != "status" or args.mode != "standalone"):
+        parser.error("--first-run requires status --mode standalone")
     os.umask(0o077)
     try:
         mode = selected_mode(args.mode)
-        if args.action == "status": print(json.dumps(setup_status(mode)))
+        if args.first_run:
+            prepare_install(False, mode)
+            print(json.dumps({"ok": True, "setupRequired": True}))
+        elif args.action == "status": print(json.dumps(setup_status(mode)))
         elif args.action == "uninstall": uninstall(mode)
         else: install(setup_only=args.action == "setup", mode=mode)
         return 0
