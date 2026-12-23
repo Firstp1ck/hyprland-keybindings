@@ -176,6 +176,16 @@ Historical version 0.2.1 installation evidence covered 211 live bindings and pre
 
 ## Release checks
 
+### AppImage
+
+On x86-64 Linux, run `bash packaging/build-appimage.sh dist`. The build needs Bash, Python 3, curl, tar, and standard Unix tools. It verifies the downloaded build tool and AppImage runtime and packages the same payload as the standalone source installer. Keep the runtime binary, source revision, and checksums in sync when updating the pinned runtime.
+
+Run `python3 tests/appimage_smoke.py dist/hyprland-keybindings-0.4.0-x86_64.AppImage` against the built file. The test runs the real installer and Lua bridge with isolated Hyprland and Quickshell fixtures. It checks that install, reload, launch, update, and detach work across separate AppImage invocations.
+
+After the release checks pass, commit the release tree and tag the version in `manifest.json`. Push the commit and tag, then create a GitHub release draft using the matching changelog section. Attach the `.AppImage`, its `.sha256` file, and the AppImage runtime sources archive. Check the uploaded asset names and digest before publishing. Download the published AppImage and checksum again and verify them.
+
+### Earlier release checks
+
 Version 0.2.1 passed the original 73 unit tests and hidden QML smoke test. Version 0.2.2 adds isolated setup/update/removal regressions and an offline catalog CLI integration test. Version 0.2.3 adds read-only startup-status regressions and the first-open confirmation QML smoke test. Run `python3 tests/run.py --qml` to execute the full check sequence, including root `omarchy plugin validate .`. Checks target Omarchy 4, Hyprland 0.56.2, and Quickshell 0.3.1; they do not establish compatibility with other releases. Live roundtrip and visible tests were not rerun for the catalog change, and the live plugin installation was not modified.
 
 Version 0.3.0 adds portable map import/export, one-click export, and the shared exports-directory browser. The full check sequence passes 159 unit tests plus four hidden QML checks and isolated packaging/catalog checks. The feature build was also deployed through the backed-up copied-install updater: saved settings remained byte-identical, all deployed files matched the source payload, effective shortcut descriptors were unchanged, and Hyprland reported no configuration errors. Real imported commands were not invoked. The release version metadata does not add a state migration.

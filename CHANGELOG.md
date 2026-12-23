@@ -2,14 +2,13 @@
 
 ## 0.4.0
 
-- Add standalone Quickshell support for Lua-based Hyprland, including EndeavourOS, without Omarchy commands or shell modules.
-- Add standalone installation, launcher, update and detach paths with the existing backup and shortcut-preservation checks.
-- Keep the Omarchy plugin host, theme, loader path and saved settings compatible.
-- Name and categorize bindings without descriptions using command and native dispatcher metadata, without changing saved binding identities.
-- Keep the main list's scrollbar visible while its content overflows.
-- Unify search across displayed titles, keybinds and sections, with word prefixes, key aliases, interchangeable spaces/`+`, stable results while typing separators, a Clear button and a result count.
-- Display readable key and mouse-button names, with layout-aware physical keycodes and raw codes preserved for editing and saved maps.
-- Run core and hidden QML checks without requiring an Omarchy installation; report unavailable catalog checks explicitly.
+- Run the editor on Lua-based Hyprland with Quickshell, or open it as an Omarchy plugin.
+- Download the Linux x86-64 AppImage and run it with `install`. It uses the system's Quickshell, Python 3, Lua, `luac`, and `hyprctl`. Use `update` with a newer download or `uninstall` to detach the loader.
+- Search titles, shortcuts and categories together. Use spaces or `+` between keys, type word prefixes, and use aliases such as `win` and `control`. The result count updates as you type.
+- See names and categories for bindings without descriptions. Mouse buttons and physical keycodes display readable names while the editor keeps the original key syntax for editing and export.
+- Keep the main list's scrollbar visible whenever the list overflows.
+
+Standalone setup backs up `hyprland.lua` and checks that effective shortcuts stay the same after reload. Existing Omarchy installations can use their usual update path and keep their saved settings.
 
 ## 0.3.0
 

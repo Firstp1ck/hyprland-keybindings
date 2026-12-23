@@ -2,7 +2,7 @@
 
 Browse Hyprland shortcuts by category, change existing bindings, and create or delete bindings. Run it as a standalone Quickshell application on Lua-based Hyprland, or as an Omarchy plugin.
 
-Standalone support is available in version 0.4.0 on `main`. It was tested on EndeavourOS with Hyprland 0.57.2 and Quickshell 0.3.2. On Omarchy 4, the editor runs as a community plugin.
+Standalone support starts with version 0.4.0. It was tested on EndeavourOS with Hyprland 0.57.2 and Quickshell 0.3.2. On Omarchy 4, the editor runs as a community plugin.
 
 - For standalone Hyprland, see [install, open, update, and detach](#standalone-hyprland).
 - For the Omarchy plugin, see [install](#install-on-omarchy), [update](#update-on-omarchy), and [remove](#remove-on-omarchy).
@@ -33,7 +33,18 @@ Requires a running Hyprland session with an active Lua configuration at the stan
 
 The installer and editor run as unsandboxed code with your user permissions. Review the source before installing.
 
-### Install and open
+### Install from the AppImage
+
+Download the Linux x86-64 AppImage from [Releases](https://github.com/Firstp1ck/hyprland-keybindings/releases/latest). It includes the editor and installer and uses the system packages listed above.
+
+```sh
+chmod +x hyprland-keybindings-0.4.0-x86_64.AppImage
+./hyprland-keybindings-0.4.0-x86_64.AppImage install
+```
+
+Open **Keybinding editor** from your application launcher or run the AppImage again without arguments. If FUSE is unavailable, pass `--appimage-extract-and-run` before the editor command.
+
+### Install from source
 
 Clone the repository or [download and extract the source archive](https://github.com/Firstp1ck/hyprland-keybindings/archive/refs/heads/main.zip).
 
@@ -62,7 +73,9 @@ To replace another keybinding viewer, change its launcher or menu command to the
 
 ### Update
 
-Save or discard your draft and close the editor. Pull the latest changes in your source checkout, or download and extract the updated [source archive](https://github.com/Firstp1ck/hyprland-keybindings/archive/refs/heads/main.zip), then run from that directory:
+Save or discard your draft and close the editor. To update from an AppImage, run the new download with the `update` command.
+
+To update from source, pull the latest changes in your checkout or download and extract the updated [source archive](https://github.com/Firstp1ck/hyprland-keybindings/archive/refs/heads/main.zip). Run the updater from that directory.
 
 ```sh
 python3 -B update.py --mode standalone
@@ -72,7 +85,7 @@ The updater backs up the installed application and saved choices, checks effecti
 
 ### Detach and remove
 
-To detach the loader and remove the launcher entry:
+Detach the loader and remove the launcher entry by running the AppImage with `uninstall` or by running the installed script.
 
 ```sh
 python3 -B "${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/keybindings-editor/install.py" uninstall --mode standalone

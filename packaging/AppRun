@@ -1,0 +1,52 @@
+#!/bin/sh
+set -eu
+
+usage() {
+    cat <<'EOF'
+Hyprland keybinding editor
+
+Usage: hyprland-keybindings.AppImage [open|install|update|uninstall]
+
+The AppImage uses the system's Python 3, Lua, luac, hyprctl and Quickshell.
+Run install once from a Hyprland session that uses hyprland.lua.
+Running with no command opens the installed editor.
+EOF
+}
+
+if [ "$#" -gt 1 ]; then
+    usage >&2
+    exit 2
+fi
+
+case "${1:-open}" in
+    -h|--help)
+        usage
+        ;;
+    install|update|uninstall|open)
+        appdir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+        source="$appdir/usr/share/hyprland-keybindings"
+        installed="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/keybindings-editor"
+        case "${1:-open}" in
+            install)
+                exec python3 -B "$source/install.py" install --mode standalone
+                ;;
+            update)
+                exec python3 -B "$source/update.py" --mode standalone
+                ;;
+            uninstall)
+                exec python3 -B "$source/install.py" uninstall --mode standalone
+                ;;
+            open)
+                if [ ! -f "$installed/launch.py" ]; then
+                    printf '%s\n' 'Run this AppImage with install before opening the editor.' >&2
+                    exit 1
+                fi
+                exec python3 -B "$installed/launch.py"
+                ;;
+        esac
+        ;;
+    *)
+        usage >&2
+        exit 2
+        ;;
+esac

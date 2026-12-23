@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Hyprland keybinding editor
+Comment=Edit and record Hyprland shortcuts
+Exec=hyprland-keybindings
+Icon=hyprland-keybindings
+Categories=Settings;DesktopSettings;
+Terminal=false
