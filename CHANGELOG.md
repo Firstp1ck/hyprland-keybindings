@@ -1,9 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.4.3
 
 - The editor has its own icon, a keycap in the style of Quickshell Music and Calendar. You see it in the app launcher, on the AppImage and in the standalone editor's header.
-- Updating a standalone installation gives the existing launcher entry the new icon. A launcher entry you edited yourself stays as it is.
+- For an existing standalone installation, run the new AppImage with `update`. It keeps your saved shortcuts and gives the launcher entry the new icon. A launcher entry you edited yourself stays as it is.
 
 ## 0.4.2
 
