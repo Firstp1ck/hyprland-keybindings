@@ -28,6 +28,7 @@ print(json.dumps({"ok": True, "revision": "saved", "generation": "saved", "rows"
 import Quickshell
 import "plugin" as Editor
 import "plugin/Recorder.js" as Recorder
+import qs.Commons as Commons
 ShellRoot {
     Editor.Keybindings { id: panel }
     Component.onCompleted: {
@@ -42,6 +43,10 @@ ShellRoot {
         interval: 500; running: true
         onTriggered: {
             if (panel.rows.length !== 2 || panel.conflictCount !== 2) throw new Error("fixture/conflict failure");
+            if (panel.standalone || !Qt.colorEqual(panel.advisory, Commons.Color.urgent) || !Qt.colorEqual(panel.titleColor, Commons.Color.foreground)
+                || !Qt.colorEqual(panel.frameColor, Commons.Color.popups.border) || panel.overlayBorder !== 2 || panel.overlayRadius !== 0
+                || panel.titleSize(24) !== Commons.Style.space(24) || panel.inset(24) !== Commons.Style.space(24) || panel.gap(7) !== Commons.Style.space(7))
+                throw new Error("standalone style reached the Omarchy host");
             panel.editRow(panel.rows[0]);
             if (!panel.canResetSystemDefault) throw new Error("system provenance missing");
             var recorded = Recorder.press(Recorder.activate(Recorder.begin()), {key: Qt.Key_R, modifiers: Qt.MetaModifier, nativeScanCode: 27});

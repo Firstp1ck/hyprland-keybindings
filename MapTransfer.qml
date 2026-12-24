@@ -39,8 +39,9 @@ Rectangle {
     visible: false
     onVisibleChanged: if (!visible && host) host.focusAfterTransfer()
     color: Commons.Color.background
-    border.color: Commons.Color.popups.border
-    border.width: 2
+    border.color: host.frameColor
+    border.width: host.overlayBorder
+    radius: host.overlayRadius
 
     function begin(kind) {
         operation = kind; mode = "merge"; source = "saved";
@@ -236,14 +237,29 @@ Rectangle {
         enabled: !transfer.host.busy
         opacity: enabled ? 1 : 0.45
     }
+    // Qt's stock controls on this page take their colors from the palette. On Omarchy it stays untouched.
+    component Themed: Binding { when: transfer.host.standalone }
+    Themed { target: transfer; property: "palette.window"; value: Commons.Color.background }
+    Themed { target: transfer; property: "palette.base"; value: Commons.Color.background }
+    Themed { target: transfer; property: "palette.text"; value: Commons.Color.foreground }
+    Themed { target: transfer; property: "palette.windowText"; value: Commons.Color.foreground }
+    Themed { target: transfer; property: "palette.buttonText"; value: Commons.Color.foreground }
+    Themed { target: transfer; property: "palette.button"; value: Commons.Style.selectedFillFor(Commons.Color.foreground, Commons.Color.accent) }
+    Themed { target: transfer; property: "palette.light"; value: Commons.Style.hoverFillFor(Commons.Color.foreground, Commons.Color.accent) }
+    Themed { target: transfer; property: "palette.midlight"; value: Commons.Color.popups.border }
+    Themed { target: transfer; property: "palette.mid"; value: Commons.Color.popups.border }
+    Themed { target: transfer; property: "palette.dark"; value: Commons.Color.accent }
+    Themed { target: transfer; property: "palette.highlight"; value: Commons.Color.accent }
+    Themed { target: transfer; property: "palette.highlightedText"; value: Commons.Color.background }
     MouseArea { anchors.fill: parent }
     ColumnLayout {
-        anchors.fill: parent; anchors.margins: Commons.Style.space(22); spacing: Commons.Style.space(10)
+        anchors.fill: parent; anchors.margins: transfer.host.inset(22); spacing: Commons.Style.space(10)
         RowLayout {
             Layout.fillWidth: true
-            Label { Layout.fillWidth: true; text: transfer.operation === "import" ? "Import keybind map" : "Export keybind map"; font.pixelSize: Commons.Style.space(24); font.bold: true }
+            Label { Layout.fillWidth: true; text: transfer.operation === "import" ? "Import keybind map" : "Export keybind map"; color: transfer.host.titleColor; font.pixelSize: transfer.host.titleSize(24); font.bold: true }
             Action { text: transfer.host.busy ? "Cancel transfer" : "Cancel"; enabled: true; onClicked: transfer.cancel() }
         }
+        Rectangle { visible: transfer.host.standalone; Layout.fillWidth: true; implicitHeight: 1; color: Commons.Color.popups.border }
         Label {
             Layout.fillWidth: true
             text: transfer.operation === "import"
@@ -295,7 +311,7 @@ Rectangle {
         }
         RowLayout {
             visible: transfer.operation === "import" && !!transfer.preview; Layout.fillWidth: true
-            Label { Layout.fillWidth: true; text: Object.keys(transfer.overlaps).length + " overlapping binding(s) in the result. Overlaps remain advisory."; color: Commons.Color.urgent }
+            Label { Layout.fillWidth: true; text: Object.keys(transfer.overlaps).length + " overlapping binding(s) in the result. Overlaps remain advisory."; color: transfer.host.advisory }
             Action { text: transfer.showOverlaps ? "Hide overlaps" : "Show overlaps"; onClicked: transfer.showOverlaps = !transfer.showOverlaps }
         }
         Label {
@@ -307,7 +323,7 @@ Rectangle {
         Label {
             Layout.fillWidth: true; visible: transfer.operation === "import" && !transfer.preview && transfer.directorySkipped > 0
             text: transfer.directorySkipped + " candidate file(s) excluded: invalid, unreadable, oversized, or not regular files."
-            color: Commons.Color.urgent
+            color: transfer.host.advisory
         }
         ListView {
             id: mapFileList
@@ -321,6 +337,7 @@ Rectangle {
                 required property var modelData
                 width: mapFileList.width
                 enabled: !transfer.host.busy
+                highlighted: transfer.host.standalone && hovered
                 contentItem: Label {
                     text: modelData.name + " · " + modelData.filename + "\n" + modelData.overrides + " override(s), " + modelData.additions + " custom command(s) · app " + modelData.producer.version
                 }
@@ -332,7 +349,7 @@ Rectangle {
             Layout.fillWidth: true; Layout.fillHeight: true; clip: true; contentWidth: availableWidth
             ColumnLayout {
                 width: parent.width; spacing: Commons.Style.space(10)
-                Label { Layout.fillWidth: true; visible: transfer.showOverlaps; text: transfer.overlapDetails; color: Commons.Color.urgent }
+                Label { Layout.fillWidth: true; visible: transfer.showOverlaps; text: transfer.overlapDetails; color: transfer.host.advisory }
                 Label { Layout.fillWidth: true; visible: transfer.operation === "import" && !!transfer.preview; text: transfer.preview && transfer.preview.warnings ? transfer.preview.warnings.join("\n") : "" }
                 Repeater {
                     model: transfer.preview && transfer.preview.entries ? transfer.preview.entries : []
@@ -355,6 +372,9 @@ Rectangle {
                                 Action { visible: entryCard.modelData.status === "submap"; text: "Accept unfamiliar submap"; onClicked: transfer.resolve(entryCard.modelData.key, "allowSubmap", true) }
                             }
                             Controls.TextArea {
+                                id: values
+                                Themed { target: values; property: "font.family"; value: Commons.Style.font.family }
+                                Themed { target: values; property: "font.pixelSize"; value: Commons.Style.font.bodySmall }
                                 Layout.fillWidth: true; visible: entryCard.details
                                 readOnly: true; selectByMouse: true; textFormat: TextEdit.PlainText; wrapMode: TextEdit.Wrap
                                 color: Commons.Color.foreground
@@ -364,7 +384,7 @@ Rectangle {
                                 Layout.fillWidth: true; visible: !!entryCard.modelData.targets && entryCard.modelData.targets.length > 0
                                 enabled: !transfer.host.busy; textRole: "label"
                                 model: [{id: "", label: "Choose a compatible local action…"}].concat(entryCard.modelData.targets || [])
-                                contentItem: Label { text: parent.displayText; verticalAlignment: Text.AlignVCenter }
+                                contentItem: Label { text: parent.displayText; leftPadding: transfer.host.standalone ? 10 : 0; verticalAlignment: Text.AlignVCenter }
                                 delegate: Controls.ItemDelegate {
                                     required property var modelData
                                     width: parent ? parent.width : 200
@@ -405,6 +425,11 @@ Rectangle {
             Layout.fillWidth: true; visible: transfer.confirmingReplace && !!transfer.preview
             Label { Layout.fillWidth: true; color: Commons.Color.urgent; text: "Confirm replacement of all editor customizations. " + (transfer.preview && transfer.preview.removals ? transfer.preview.removals.length : 0) + " current customization(s) will be removed or replaced. Removed overrides restore captured base actions. An empty map resets every editor customization. This is staged, not applied." }
             Controls.CheckBox {
+                id: partialConsent
+                Themed { target: partialConsent; property: "font.family"; value: Commons.Style.font.family }
+                Themed { target: partialConsent; property: "font.pixelSize"; value: Commons.Style.font.body }
+                Themed { target: partialConsent.contentItem; property: "wrapMode"; value: Text.Wrap }
+                Layout.fillWidth: transfer.host.standalone
                 visible: !!transfer.preview && transfer.preview.skipped > 0
                 enabled: !transfer.host.busy; checked: transfer.partialConfirmed
                 text: "I reviewed the skipped entries and accept this partial replacement."

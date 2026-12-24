@@ -1,20 +1,20 @@
 import QtQuick
-import QtQuick.Controls as Controls
+import QtQuick.Controls.Basic as Controls
 import qs.Commons as Commons
 
 Controls.TextField {
     id: control
-    implicitHeight: 38
+    implicitHeight: Commons.Style.field
     leftPadding: 10
     rightPadding: 10
-    color: Commons.Color.foreground
+    color: enabled ? Commons.Color.foreground : Qt.alpha(Commons.Color.muted, 0.5)
     selectionColor: Commons.Color.accent
     selectedTextColor: Commons.Color.background
-    placeholderTextColor: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.6)
+    placeholderTextColor: Commons.Color.muted
     font.family: Commons.Style.font.family
     font.pixelSize: Commons.Style.font.body
     background: Rectangle {
-        color: Commons.Style.normalFillFor(Commons.Color.foreground, Commons.Color.accent)
+        color: "transparent"
         radius: Commons.Style.cornerRadius
         border.width: 1
         border.color: control.activeFocus ? Commons.Color.accent : Commons.Color.popups.border

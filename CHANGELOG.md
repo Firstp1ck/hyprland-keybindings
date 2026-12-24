@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Give the standalone editor the look of Quickshell Music, Calendar and Launcher: their colors, JetBrainsMono Nerd Font, a thin accent frame, flat rows and yellow for shared-shortcut warnings. The Omarchy plugin keeps following the active Omarchy theme.
+
 ## 0.4.1
 
 - Open the standalone AppImage to start setup. Press **Confirm** to back up and update `hyprland.lua` and reload Hyprland. The editor opens after setup verifies that your shortcuts stayed the same.
