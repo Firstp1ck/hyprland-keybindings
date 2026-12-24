@@ -122,6 +122,38 @@ class StandaloneInstallationTests(unittest.TestCase):
         self.assertEqual((self.destination / "Model.js").read_bytes(), old)
         self.assertEqual((self.managed / "overrides.lua").read_bytes(), raw)
 
+    def test_launcher_uses_the_installed_icon(self):
+        self.install()
+        icon = next(line for line in self.launcher.read_text().splitlines() if line.startswith("Icon="))
+        self.assertEqual(Path(icon.removeprefix("Icon=")).read_bytes(), (fixture.ROOT / "icon.svg").read_bytes())
+
+    def test_update_replaces_the_stock_icon_but_no_edited_launcher(self):
+        self.install()
+        old = i.stock_icon_desktop("standalone")
+        for before, after in ((old, i.desktop("standalone")), (old + "NoDisplay=true\n", old + "NoDisplay=true\n")):
+            self.launcher.write_text(before)
+            u.main("standalone")
+            self.assertEqual(self.launcher.read_text(), after)
+
+    def test_update_failure_restores_the_launcher(self):
+        self.install()
+        old = i.stock_icon_desktop("standalone")
+        self.launcher.write_text(old)
+        written = []
+        def fail(store):
+            written.append(self.launcher.read_text())
+            raise i.backend.EditorError("fixture snapshot failed")
+        with mock.patch.object(u.b.Store, "snapshot", fail), self.assertRaisesRegex(i.backend.EditorError, "Previous plugin restored"):
+            u.main("standalone")
+        self.assertEqual(written, [i.desktop("standalone")])
+        self.assertEqual(self.launcher.read_text(), old)
+
+    def test_detach_removes_a_launcher_with_the_stock_icon(self):
+        self.install()
+        self.launcher.write_text(i.stock_icon_desktop("standalone"))
+        i.uninstall("standalone")
+        self.assertFalse(self.launcher.exists())
+
     def test_updater_refuses_pending_editor_draft_before_writing(self):
         self.install()
         self.failure_command = ["python3", "-B", str(self.destination / "launch.py"), "--close"]

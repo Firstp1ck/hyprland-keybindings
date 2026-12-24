@@ -20,7 +20,7 @@ spec = importlib.util.spec_from_file_location("backend", ROOT / "backend.py")
 backend = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(backend)
 PLUGIN_ID = "firstpick.keybindings"
-RUNTIME_FILES = ("manifest.json", "Keybindings.qml", "MapTransfer.qml", "Model.js", "Recorder.js", "backend.py", "keymap.py", "bridge.lua", "shell.qml", "launch.py",
+RUNTIME_FILES = ("manifest.json", "Keybindings.qml", "MapTransfer.qml", "Model.js", "Recorder.js", "backend.py", "keymap.py", "bridge.lua", "shell.qml", "launch.py", "icon.svg",
                  "Commons/qmldir", "Commons/Color.qml", "Commons/Style.qml",
                  "Ui/qmldir", "Ui/Button.qml", "Ui/TextField.qml", "Ui/Dropdown.qml")
 INSTALL_FILES = RUNTIME_FILES + ("install.py", "update.py", "LICENSE")
@@ -62,12 +62,24 @@ def destination_path(mode="omarchy"):
 
 
 def desktop(mode="omarchy"):
+    icon = str(destination_path(mode) / "icon.svg").replace("\\", "\\\\")
+    return stock_icon_desktop(mode).replace("Icon=input-keyboard", "Icon=" + icon)
+
+
+def stock_icon_desktop(mode="omarchy"):
+    """The launcher entry of version 0.4.2 and earlier, which used a stock icon."""
     if mode == "omarchy":
         return DESKTOP
     command = str(destination_path(mode) / "launch.py")
     command = command.replace("%", "%%").replace("\\", "\\\\").replace('"', '\\"').replace("`", "\\`").replace("$", "\\$")
     return DESKTOP.replace("Exec=omarchy-shell shell toggle firstpick.keybindings",
                            'Exec=python3 -B "' + command + '"')
+
+
+def owns_launcher(launcher, mode="omarchy"):
+    if launcher.is_symlink() or not launcher.is_file():
+        return False
+    return backend.read_bounded(launcher) in {desktop(mode).encode(), stock_icon_desktop(mode).encode()}
 
 
 def selected_mode(value="auto"):
@@ -363,7 +375,7 @@ def _uninstall(mode="omarchy"):
             raise backend.EditorError(f"Detach failed: {exc}. Original file restored, but rollback reload failed: {rollback}. Backup: {backup}") from exc
         raise backend.EditorError(f"Detach failed: {exc}. Original loader restored; plugin remains disabled. Backup: {backup}") from exc
     launcher = data / "applications/omarchy-keybindings.desktop"
-    if launcher.exists() and not launcher.is_symlink() and backend.read_bounded(launcher) == desktop(mode).encode(): launcher.unlink()
+    if owns_launcher(launcher, mode): launcher.unlink()
     print("Loader detached. Plugin files, overrides, and backups were retained.")
 
 

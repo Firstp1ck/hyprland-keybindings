@@ -118,7 +118,7 @@ class CatalogInstallationTests(unittest.TestCase):
         self.assertEqual((self.destination / ".git/HEAD").read_text(), "ref: refs/heads/main\n")
         self.assertEqual(self.shell.read_bytes(), shell)
         self.assertEqual(self.main.read_text(), i.add_hooks(CONFIG))
-        self.assertEqual(self.launcher.read_text(), i.DESKTOP)
+        self.assertEqual(self.launcher.read_text(), i.desktop())
         self.assertEqual(i.backend.Store().snapshot()["state"], i.backend.EMPTY)
         backups = list((self.state / "omarchy-keybindings/install-backups").iterdir())
         self.assertEqual(len(backups), 1)

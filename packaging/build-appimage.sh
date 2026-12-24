@@ -56,7 +56,8 @@ PY
 )
 
 install -m755 "$repo/packaging/AppRun" "$appdir/AppRun"
-install -m644 "$repo/packaging/hyprland-keybindings.desktop" "$repo/packaging/hyprland-keybindings.svg" "$appdir/"
+install -m644 "$repo/packaging/hyprland-keybindings.desktop" "$appdir/"
+install -m644 "$repo/icon.svg" "$appdir/hyprland-keybindings.svg"
 tar -xOzf "$work/type2-runtime.tar.gz" "type2-runtime-$runtime_revision/LICENSE" > "$licenses/AppImage-runtime.txt"
 
 name="hyprland-keybindings-$version-x86_64.AppImage"

@@ -484,6 +484,15 @@ Item {
                 enabled: !root.editing && !root.confirmAction && !mapTransfer.visible
                 RowLayout {
                     Layout.fillWidth: true
+                    Image {
+                        objectName: "appIcon"
+                        visible: root.standalone
+                        source: root.standalone ? Qt.resolvedUrl("icon.svg") : ""
+                        sourceSize: Qt.size(26, 26)
+                        Layout.preferredWidth: 26
+                        Layout.preferredHeight: 26
+                        Layout.rightMargin: 4
+                    }
                     ColumnLayout {
                         Label { text: "Keybindings"; color: root.titleColor; font.pixelSize: root.titleSize(25); font.bold: true }
                         Label { visible: !root.standalone; text: "OMARCHY  /  HYPRLAND"; color: Commons.Color.accent; font.pixelSize: Commons.Style.font.caption }

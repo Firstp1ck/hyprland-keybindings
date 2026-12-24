@@ -20,7 +20,7 @@ def editor_visible():
 
 def main(mode="omarchy"):
     os.umask(0o077)
-    config, state, _ = installer.paths()
+    config, state, data = installer.paths()
     destination = installer.destination_path(mode)
     if not destination.is_dir() or destination.is_symlink():
         raise b.EditorError("Expected an installed, non-symlink user plugin directory.")
@@ -49,6 +49,10 @@ def main(mode="omarchy"):
         shutil.copytree(destination, backup / "plugin", ignore=shutil.ignore_patterns("__pycache__"))
         b.atomic_write(backup / "overrides.lua", original_state)
         b.atomic_write(backup / "bindings-before.json", json.dumps(before).encode())
+        launcher = data / "applications/omarchy-keybindings.desktop"
+        entry = installer.desktop(mode).encode()
+        old_entry = b.read_bounded(launcher) if installer.owns_launcher(launcher, mode) else entry
+        if old_entry != entry: b.atomic_write(backup / launcher.name, old_entry)
         deployed = {}
         try:
             for name in sorted(source_files, key=lambda name: (name in {"Keybindings.qml", "manifest.json"}, name)):
@@ -65,6 +69,7 @@ def main(mode="omarchy"):
                 raise b.EditorError("Update changed the current shortcut set.")
             if b.read_bounded(store.path) != original_state:
                 raise b.EditorError("Saved state changed externally during update; it will not be overwritten.")
+            if old_entry != entry and installer.owns_launcher(launcher, mode): b.atomic_write(launcher, entry)
             snapshot = store.snapshot()
             if mode == "omarchy": b.run(["omarchy", "restart", "shell"], timeout=30)
             result = {"ok": True, "backup": str(backup), "bindings": len(after),
@@ -80,6 +85,7 @@ def main(mode="omarchy"):
                     skipped.append(name); continue
                 if old is None: target.unlink()
                 else: b.atomic_write(target, old)
+            if old_entry != entry and installer.owns_launcher(launcher, mode): b.atomic_write(launcher, old_entry)
             try:
                 installer.reload_clean()
                 if mode == "omarchy": b.run(["omarchy", "restart", "shell"], timeout=30)

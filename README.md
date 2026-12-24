@@ -1,5 +1,7 @@
 # Hyprland keybinding editor
 
+<img src="icon.svg" alt="Hyprland keybinding editor icon" width="72" />
+
 Browse Hyprland shortcuts by category, change existing bindings, and create or delete bindings. Run it as a standalone Quickshell application on Lua-based Hyprland, or as an Omarchy plugin.
 
 Standalone support starts with version 0.4.0. It was tested on EndeavourOS with Hyprland 0.57.2 and Quickshell 0.3.2. On Omarchy 4, the editor runs as a community plugin.

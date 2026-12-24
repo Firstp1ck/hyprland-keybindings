@@ -32,6 +32,7 @@ Shared Quickshell panel that runs as a standalone Hyprland application or as an 
 | `Commons/*`, `Ui/*` | Standalone | Local Qt Quick Controls replacements for Omarchy's `qs.Commons` and `qs.Ui` modules |
 | `manifest.json` | Omarchy | One authoritative root manifest, compatible with catalog Git installation |
 | `preview.png` | Omarchy | Root marketplace preview, copied from the existing screenshot |
+| `icon.svg` | Both | App icon for the launcher entry, the AppImage, the README and the standalone header |
 | `Keybindings.qml` | Both | Themed panel, edit form, staging, confirmation dialogs, backend transport |
 | `Model.js` | Both | Immutable edits, system-default reset, inferred categories, sorting, search, advisory conflicts |
 | `MapTransfer.qml` | Both | Local file selection, map review, resolutions, Replace consent and export confirmation |

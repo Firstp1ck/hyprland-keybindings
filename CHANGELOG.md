@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The editor has its own icon, a keycap in the style of Quickshell Music and Calendar. You see it in the app launcher, on the AppImage and in the standalone editor's header.
+- Updating a standalone installation gives the existing launcher entry the new icon. A launcher entry you edited yourself stays as it is.
+
 ## 0.4.2
 
 - The standalone editor now has the same colors, font and flat rows as Quickshell Music, Calendar and Launcher. It uses JetBrainsMono Nerd Font when that font is installed. On Omarchy the editor keeps following your active Omarchy theme.
