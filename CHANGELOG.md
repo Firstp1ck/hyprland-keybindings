@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.4.2
 
-- Give the standalone editor the look of Quickshell Music, Calendar and Launcher: their colors, JetBrainsMono Nerd Font, a thin accent frame, flat rows and yellow for shared-shortcut warnings. The Omarchy plugin keeps following the active Omarchy theme.
+- The standalone editor now has the same colors, font and flat rows as Quickshell Music, Calendar and Launcher. It uses JetBrainsMono Nerd Font when that font is installed. On Omarchy the editor keeps following your active Omarchy theme.
+- Shared-shortcut warnings are yellow in the standalone editor, so you can tell them apart from errors.
+- For an existing standalone installation, run the new AppImage with `update` to replace the installed copy and keep your saved shortcuts.
 
 ## 0.4.1
 

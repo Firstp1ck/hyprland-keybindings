@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "firstpick.keybindings",
   "name": "Hyprland keybinding editor",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "author": "Firstpick",
   "description": "Edit, record, import and export Hyprland keybind maps with staged changes and conflict review",
   "kinds": ["panel"],
