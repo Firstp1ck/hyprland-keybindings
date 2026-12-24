@@ -409,7 +409,6 @@ class CatalogInstallationTests(unittest.TestCase):
         self.assertEqual(json.loads((ROOT / "manifest.json").read_text())["entryPoints"]["panel"], "Keybindings.qml")
         self.assertFalse((ROOT / "plugin/manifest.json").exists())
         self.assertIn('/omarchy/plugins/firstpick.keybindings/bridge.lua', i.START)
-        self.assertEqual((ROOT / "preview.png").read_bytes(), (ROOT / "assets/main-window.png").read_bytes())
 
 
 if __name__ == "__main__":

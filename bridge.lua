@@ -218,12 +218,10 @@ local function apply_and_export()
       in_submap(row.submap or "", function() original.bind(row.keys, original.exec_cmd(row.command), options) end)
     end
   end
-  local orphans = {}
-  for id in pairs(data.overrides) do if not by_id[id] then orphans[#orphans + 1] = id end end
   local generation = tostring(os.time()) .. ":" .. tostring(os.clock()) .. ":" .. tostring({})
-  local catalog = {version = 1, generation = generation, rows = base, orphans = orphans}
+  local catalog = {version = 1, generation = generation, rows = base}
   -- Encode empty arrays explicitly, unlike the generic table encoder.
-  local encoded = json(catalog):gsub('"rows":{}', '"rows":[]'):gsub('"orphans":{}', '"orphans":[]')
+  local encoded = json(catalog):gsub('"rows":{}', '"rows":[]')
   local temp = state_dir .. "/catalog.json.tmp"
   local file = assert(io.open(temp, "w"), "keybinding editor catalog directory is missing")
   assert(file:write(encoded .. "\n"))
