@@ -23,6 +23,9 @@ with tempfile.TemporaryDirectory(prefix="keybindings-standalone-") as temp:
         shutil.copytree(ROOT / name, root / name)
     for name in ("Keybindings.qml", "MapTransfer.qml", "Model.js", "Recorder.js", "launch.py", "shell.qml"):
         shutil.copy2(ROOT / name, root / name)
+    if not args.render_dir:
+        panel = root / "Keybindings.qml"
+        panel.write_text(panel.read_text().replace("visible: root.opened", "visible: false", 1))
     (root / "install.py").write_text('''import json, sys
 assert sys.argv[1:] == ["status", "--mode", "standalone"]
 print(json.dumps({"ok":True,"setupRequired":False}))
@@ -53,6 +56,7 @@ print(json.dumps({"ok":True,"setupRequired":False}))
 
     (root / "smoke.qml").write_text('''import QtQuick
 import Quickshell
+import Quickshell.Wayland
 import "." as Editor
 ShellRoot {
     property int step: 0
@@ -61,7 +65,6 @@ ShellRoot {
     Editor.Keybindings {
         id: panel
         hostMode: "standalone"
-        onOpenedChanged: if (opened && !outputDirectory) opened = false
     }
     function check(ok, message) { if (!ok) { console.error("TEST_FAILURE " + message + " " + panel.error); Qt.exit(1); } }
     function capture(name, next) {
@@ -82,6 +85,11 @@ ShellRoot {
             if (panel.busy) return;
             if (step === 0 && panel.snapshot) {
                 check(!panel.error && panel.rows.length === 7, "standalone list failed");
+                var card = panel.editorContent;
+                var window = Array.from(panel.data).find(item => item.contentItem === card.parent);
+                check(window && window.mask && window.mask.item === card, "pointer input must be limited to the editor card");
+                check(window && window.WlrLayershell.keyboardFocus === WlrKeyboardFocus.OnDemand, "editor must allow keyboard focus to move to other windows");
+                if (outputDirectory) check(!Array.from(card.parent.children).some(item => item !== card && item.visible), "editor dims or intercepts input outside the card");
                 check(panel.rows[0].displayDescription === "Open Kitty" && panel.rows[0].category === "Applications", "command naming failed");
                 check(panel.rows[2].displayDescription === "Close window" && panel.rows[2].category === "Windows", "window naming failed");
                 check(panel.rows[3].displayDescription === "Open workspace 3" && panel.rows[3].category === "Workspaces", "workspace naming failed");

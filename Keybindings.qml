@@ -452,12 +452,17 @@ Item {
         }
         anchors { top: true; bottom: true; left: true; right: true }
         exclusionMode: ExclusionMode.Ignore
+        mask: root.standalone ? cardRegion : null
         WlrLayershell.namespace: "omarchy-keybinding-editor"
         WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.keyboardFocus: root.opened && !mapTransfer.picking ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+        WlrLayershell.keyboardFocus: {
+            if (!root.opened || mapTransfer.picking) return WlrKeyboardFocus.None;
+            return root.standalone ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.Exclusive;
+        }
 
-        Rectangle { anchors.fill: parent; color: Commons.Color.menu.scrim }
-        MouseArea { anchors.fill: parent; onClicked: root.dismiss() }
+        Region { id: cardRegion; item: card }
+        Rectangle { anchors.fill: parent; visible: !root.standalone; color: Commons.Color.menu.scrim }
+        MouseArea { anchors.fill: parent; visible: !root.standalone; onClicked: root.dismiss() }
         Rectangle {
             id: card
             anchors.centerIn: parent
