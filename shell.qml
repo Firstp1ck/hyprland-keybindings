@@ -1,4 +1,5 @@
 //@ pragma Env QT_QUICK_CONTROLS_STYLE = Basic
+//@ pragma AppId quickshell.keybindings
 import QtQuick
 import Quickshell
 import Quickshell.Io

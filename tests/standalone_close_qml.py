@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory(prefix="keybindings-close-") as temp:
         shutil.copy2(ROOT / name, root / name)
     panel = root / "Keybindings.qml"
     # Keep the real opened-state logic while preventing a desktop window.
-    panel.write_text(panel.read_text().replace("visible: root.opened", "visible: false"))
+    panel.write_text(panel.read_text().replace("visible: root.standalone && root.opened", "visible: false"))
     shell = (ROOT / "shell.qml").read_text().replace("import QtQuick", 'import QtQuick\nimport "Recorder.js" as Recorder').replace("IpcHandler {", "IpcHandler {\n        id: ipc")
     shell = shell.replace('Component.onCompleted: editor.open("")', '''
     function check(ok, message) { if (!ok) { console.error("TEST_FAILURE " + message); Qt.exit(1); } }

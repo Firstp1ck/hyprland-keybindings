@@ -365,7 +365,7 @@ Item {
 
     ShortcutInhibitor {
         id: shortcutInhibitor
-        window: editorWindow
+        window: root.standalone ? standaloneWindow : editorWindow
         enabled: root.recording && root.opened && root.editing
         onActiveChanged: {
             if (!root.recording) return;
@@ -441,9 +441,27 @@ Item {
         color: Commons.Color.popups.border
     }
 
+    FloatingWindow {
+        id: standaloneWindow
+        title: "Keybindings"
+        visible: root.standalone && root.opened
+        implicitWidth: Commons.Style.space(1120)
+        implicitHeight: Commons.Style.space(760)
+        color: Commons.Color.background
+    }
+
+    Connections {
+        // Use the native close event so a draft can be kept in the same window.
+        target: root.standalone ? card.Window.window : null
+        function onClosing(event) {
+            event.accepted = false;
+            root.dismiss();
+        }
+    }
+
     PanelWindow {
         id: editorWindow
-        visible: root.opened
+        visible: !root.standalone && root.opened
         color: "transparent"
         screen: {
             var monitor = Hyprland.focusedMonitor;
@@ -452,22 +470,18 @@ Item {
         }
         anchors { top: true; bottom: true; left: true; right: true }
         exclusionMode: ExclusionMode.Ignore
-        mask: root.standalone ? cardRegion : null
         WlrLayershell.namespace: "omarchy-keybinding-editor"
         WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.keyboardFocus: {
-            if (!root.opened || mapTransfer.picking) return WlrKeyboardFocus.None;
-            return root.standalone ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.Exclusive;
-        }
+        WlrLayershell.keyboardFocus: !root.standalone && root.opened && !mapTransfer.picking ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
-        Region { id: cardRegion; item: card }
-        Rectangle { anchors.fill: parent; visible: !root.standalone; color: Commons.Color.menu.scrim }
-        MouseArea { anchors.fill: parent; visible: !root.standalone; onClicked: root.dismiss() }
+        Rectangle { anchors.fill: parent; color: Commons.Color.menu.scrim }
+        MouseArea { anchors.fill: parent; onClicked: root.dismiss() }
         Rectangle {
             id: card
+            parent: root.standalone ? standaloneWindow.contentItem : editorWindow.contentItem
             anchors.centerIn: parent
-            width: Math.min(parent.width - Commons.Style.space(32), Commons.Style.space(1120))
-            height: Math.min(parent.height - Commons.Style.space(40), Commons.Style.space(760))
+            width: root.standalone ? parent.width : Math.min(parent.width - Commons.Style.space(32), Commons.Style.space(1120))
+            height: root.standalone ? parent.height : Math.min(parent.height - Commons.Style.space(40), Commons.Style.space(760))
             color: Commons.Color.background
             border.color: root.frameColor
             border.width: root.standalone ? 1 : Math.max(1, Commons.Style.space(2))

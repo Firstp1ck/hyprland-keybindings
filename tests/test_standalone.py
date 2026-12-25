@@ -20,6 +20,7 @@ class StandaloneInstallationTests(unittest.TestCase):
         self.main.write_text(CONFIG)
         self.shell.unlink()
         self.capture = True
+        self.clients = []
 
     def write_catalog(self):
         fixture.CatalogInstallationTests.write_catalog(self)
@@ -36,6 +37,8 @@ class StandaloneInstallationTests(unittest.TestCase):
             return json.dumps(self.binds)
         if command == ["hyprctl", "-j", "layers"]:
             return "{}"
+        if command == ["hyprctl", "-j", "clients"]:
+            return json.dumps(self.clients)
         if command == ["hyprctl", "reload"]:
             self.reloads += 1
             if self.reload_failures:
@@ -159,6 +162,14 @@ class StandaloneInstallationTests(unittest.TestCase):
         self.failure_command = ["python3", "-B", str(self.destination / "launch.py"), "--close"]
         before = (self.destination / "Model.js").read_bytes()
         with self.assertRaisesRegex(i.backend.EditorError, "fixture command failed"):
+            u.main("standalone")
+        self.assertEqual((self.destination / "Model.js").read_bytes(), before)
+
+    def test_updater_refuses_to_replace_a_visible_editor_window(self):
+        self.install()
+        self.clients = [{"initialClass": "quickshell.keybindings"}]
+        before = (self.destination / "Model.js").read_bytes()
+        with self.assertRaisesRegex(i.backend.EditorError, "Close the editor"):
             u.main("standalone")
         self.assertEqual((self.destination / "Model.js").read_bytes(), before)
 

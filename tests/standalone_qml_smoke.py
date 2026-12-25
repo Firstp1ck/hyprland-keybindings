@@ -25,7 +25,7 @@ with tempfile.TemporaryDirectory(prefix="keybindings-standalone-") as temp:
         shutil.copy2(ROOT / name, root / name)
     if not args.render_dir:
         panel = root / "Keybindings.qml"
-        panel.write_text(panel.read_text().replace("visible: root.opened", "visible: false", 1))
+        panel.write_text(panel.read_text().replace("visible: root.standalone && root.opened", "visible: false", 1))
     (root / "install.py").write_text('''import json, sys
 assert sys.argv[1:] == ["status", "--mode", "standalone"]
 print(json.dumps({"ok":True,"setupRequired":False}))
@@ -56,7 +56,6 @@ print(json.dumps({"ok":True,"setupRequired":False}))
 
     (root / "smoke.qml").write_text('''import QtQuick
 import Quickshell
-import Quickshell.Wayland
 import "." as Editor
 ShellRoot {
     property int step: 0
@@ -86,10 +85,9 @@ ShellRoot {
             if (step === 0 && panel.snapshot) {
                 check(!panel.error && panel.rows.length === 7, "standalone list failed");
                 var card = panel.editorContent;
-                var window = Array.from(panel.data).find(item => item.contentItem === card.parent);
-                check(window && window.mask && window.mask.item === card, "pointer input must be limited to the editor card");
-                check(window && window.WlrLayershell.keyboardFocus === WlrKeyboardFocus.OnDemand, "editor must allow keyboard focus to move to other windows");
-                if (outputDirectory) check(!Array.from(card.parent.children).some(item => item !== card && item.visible), "editor dims or intercepts input outside the card");
+                var window = Array.from(panel.data).find(item => item.title === "Keybindings");
+                check(window && window.contentItem === card.parent, "standalone editor must use a normal window");
+                check(!Array.from(panel.data).some(item => item !== window && item.contentItem && item.visible), "standalone editor must not open an overlay");
                 check(panel.rows[0].displayDescription === "Open Kitty" && panel.rows[0].category === "Applications", "command naming failed");
                 check(panel.rows[2].displayDescription === "Close window" && panel.rows[2].category === "Windows", "window naming failed");
                 check(panel.rows[3].displayDescription === "Open workspace 3" && panel.rows[3].category === "Workspaces", "workspace naming failed");
@@ -113,7 +111,9 @@ ShellRoot {
                 step = -1;
                 capture("standalone-export", function() {
                     panel.transferPanel.cancel();
-                    panel.editRow(panel.rows[0]); panel.formDirty = true; panel.dismiss();
+                    panel.editRow(panel.rows[0]); panel.formDirty = true;
+                    if (outputDirectory) panel.editorContent.Window.window.close();
+                    else panel.dismiss();
                     check(panel.confirmAction === "close", "close discarded dirty form");
                     panel.confirmAction = "";
                     panel.formDirty = false; panel.editing = false;

@@ -12,7 +12,12 @@ import install as installer
 
 b = installer.backend
 
-def editor_visible():
+def editor_visible(mode):
+    if mode == "standalone":
+        clients = json.loads(b.run(["hyprctl", "-j", "clients"]))
+        if any(client.get("initialClass") == "quickshell.keybindings" for client in clients):
+            return True
+    # Older standalone installs and the Omarchy plugin use a layer surface.
     layers = json.loads(b.run(["hyprctl", "-j", "layers"]))
     return any(row.get("namespace") == "omarchy-keybinding-editor"
                for monitor in layers.values() for rows in monitor["levels"].values() for row in rows)
@@ -33,7 +38,7 @@ def main(mode="omarchy"):
     if mode == "omarchy": b.run(["omarchy-shell", "shell", "hide", installer.PLUGIN_ID])
     else: b.run(["python3", "-B", str(destination / "launch.py"), "--close"])
     time.sleep(0.2)
-    if editor_visible():
+    if editor_visible(mode):
         raise b.EditorError("Close the editor after saving or discarding its drafts, then retry the update.")
     store = b.Store()
     fd = os.open(store.config / ".lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)

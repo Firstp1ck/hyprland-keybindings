@@ -136,7 +136,8 @@ ShellRoot {
     print("Verified: cancel has no setup side effect; Confirm is single-flight; errors remain visible; success loads bindings; existing installs skip setup.")
 
     panel = plugin / "Keybindings.qml"
-    panel.write_text(panel.read_text().replace("visible: root.opened", "visible: false"))
+    panel.write_text(panel.read_text().replace("visible: root.standalone && root.opened", "visible: false")
+                     .replace("visible: !root.standalone && root.opened", "visible: false"))
     shell = (ROOT / "shell.qml").read_text().replace("import Quickshell.Io", 'import Quickshell.Io\nimport "plugin"')
     shell = shell.replace('Component.onCompleted: editor.open("")', '''
     Component.onCompleted: editor.open("")
